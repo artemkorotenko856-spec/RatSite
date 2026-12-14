@@ -18,6 +18,8 @@
   let procList = [];
   let mouseEnabled = false;
   let keyboardEnabled = false;
+  let procTimeout = null;
+  let fmTimeout = null;
 
   function connectWS() {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -189,6 +191,8 @@
 
   function renderClientSection(action) {
     if (procsTimer) { clearInterval(procsTimer); procsTimer = null; }
+    if (procTimeout) { clearTimeout(procTimeout); procTimeout = null; }
+    if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
     stopStreamOnServer();
 
     if (action === 'remote') {
@@ -220,11 +224,8 @@
       const img = document.getElementById('remoteImg');
       const mouseToggle = document.getElementById('mouseToggle');
       const keyboardToggle = document.getElementById('keyboardToggle');
-      toggle.checked = false;
-      mouseToggle.checked = false;
-      keyboardToggle.checked = false;
-      mouseEnabled = false;
-      keyboardEnabled = false;
+      toggle.checked = false; mouseToggle.checked = false; keyboardToggle.checked = false;
+      mouseEnabled = false; keyboardEnabled = false;
 
       toggle.addEventListener('change', () => {
         const empty = document.getElementById('remoteEmpty');
@@ -317,7 +318,14 @@
           <div class="result-box" id="procResult">Loading…</div>
         </div>`;
       document.getElementById('procSearch').addEventListener('input', renderProcTable);
-      const refresh = () => sendWS({ type: 'command', id: 'proc-' + Date.now(), hwid: currentClientHwid, cmd: 'processes', payload: '' });
+      const refresh = () => {
+        sendWS({ type: 'command', id: 'proc-' + Date.now(), hwid: currentClientHwid, cmd: 'processes', payload: '' });
+        if (procTimeout) clearTimeout(procTimeout);
+        procTimeout = setTimeout(() => {
+          const box = document.getElementById('procResult');
+          if (box && procList.length === 0) box.textContent = 'No response from client';
+        }, 5000);
+      };
       refresh();
       procsTimer = setInterval(refresh, 2000);
     } else if (action === 'files') {
@@ -343,6 +351,11 @@
     const box = document.getElementById('fmList');
     if (box) box.innerHTML = `<div class="fm-item"><span class="name" style="color:#666;">Loading…</span></div>`;
     sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_list', payload: path });
+    if (fmTimeout) clearTimeout(fmTimeout);
+    fmTimeout = setTimeout(() => {
+      const b = document.getElementById('fmList');
+      if (b && b.textContent.includes('Loading')) b.innerHTML = `<div class="fm-item"><span class="name" style="color:#f55;">No response from client</span></div>`;
+    }, 5000);
   }
 
   function renderProcTable() {
@@ -386,9 +399,11 @@
 
   function handleResult(msg) {
     if (msg.cmd === 'processes') {
+      if (procTimeout) { clearTimeout(procTimeout); procTimeout = null; }
       try { procList = JSON.parse(msg.data); } catch { procList = []; }
       renderProcTable();
     } else if (msg.cmd === 'files_list') {
+      if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
       try { window._fmItems = JSON.parse(msg.data); } catch { window._fmItems = []; }
       window._fmItems.sort((a, b) => {
         if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
