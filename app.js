@@ -16,6 +16,8 @@
   let fpsTimer = null;
   let clientWatchTimer = null;
   let procList = [];
+  let mouseEnabled = false;
+  let keyboardEnabled = false;
 
   function connectWS() {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -203,23 +205,27 @@
             <label class="switch"><input type="checkbox" id="remoteToggle"><span class="slider"></span></label>
             <span class="switch-label">Stream</span>
             <span class="fps-label" id="fpsLabel">0 fps</span>
+            <label class="switch"><input type="checkbox" id="mouseToggle"><span class="slider"></span></label>
+            <span class="switch-label">Mouse</span>
+            <label class="switch"><input type="checkbox" id="keyboardToggle"><span class="slider"></span></label>
+            <span class="switch-label">Keyboard</span>
           </div>
           <div class="stream-wrap" id="remoteWrap">
             <span class="stream-empty" id="remoteEmpty">Stream is off</span>
             <img id="remoteImg" style="display:none;">
           </div>
-          <div class="toolbar-row" style="margin-top:8px;">
-            <button class="filter-btn" id="mouseLeft">Mouse: Left</button>
-            <button class="filter-btn" id="mouseRight">Mouse: Right</button>
-            <button class="filter-btn" id="mouseDbl">Mouse: Double</button>
-            <input id="keyInput" placeholder="Key code" style="width:110px;">
-            <button class="filter-btn" id="keySend">Send Key</button>
-          </div>
         </div>`;
       const toggle = document.getElementById('remoteToggle');
       const select = document.getElementById('monitorSelect');
       const img = document.getElementById('remoteImg');
+      const mouseToggle = document.getElementById('mouseToggle');
+      const keyboardToggle = document.getElementById('keyboardToggle');
       toggle.checked = false;
+      mouseToggle.checked = false;
+      keyboardToggle.checked = false;
+      mouseEnabled = false;
+      keyboardEnabled = false;
+
       toggle.addEventListener('change', () => {
         const empty = document.getElementById('remoteEmpty');
         if (toggle.checked) {
@@ -229,13 +235,18 @@
           startFpsCounter();
         } else { stopStreamOnServer(); empty.style.display = 'block'; }
       });
+      mouseToggle.addEventListener('change', () => { mouseEnabled = mouseToggle.checked; });
+      keyboardToggle.addEventListener('change', () => { keyboardEnabled = keyboardToggle.checked; });
+
       img.addEventListener('click', (e) => {
+        if (!mouseEnabled) return;
         const rect = img.getBoundingClientRect();
         const x = Math.round((e.clientX - rect.left) * img.naturalWidth / rect.width);
         const y = Math.round((e.clientY - rect.top) * img.naturalHeight / rect.height);
         sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'click', x, y, button: 'left' }) });
       });
       img.addEventListener('dblclick', (e) => {
+        if (!mouseEnabled) return;
         const rect = img.getBoundingClientRect();
         const x = Math.round((e.clientX - rect.left) * img.naturalWidth / rect.width);
         const y = Math.round((e.clientY - rect.top) * img.naturalHeight / rect.height);
@@ -243,6 +254,7 @@
       });
       img.addEventListener('contextmenu', (e) => {
         e.preventDefault();
+        if (!mouseEnabled) return;
         const rect = img.getBoundingClientRect();
         const x = Math.round((e.clientX - rect.left) * img.naturalWidth / rect.width);
         const y = Math.round((e.clientY - rect.top) * img.naturalHeight / rect.height);
@@ -250,18 +262,13 @@
       });
       img.addEventListener('wheel', (e) => {
         e.preventDefault();
+        if (!mouseEnabled) return;
         sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'wheel', delta: e.deltaY > 0 ? -1 : 1 }) });
       }, { passive: false });
 
-      document.getElementById('mouseLeft').addEventListener('click', () => sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'click', x: 100, y: 100, button: 'left' }) }));
-      document.getElementById('mouseRight').addEventListener('click', () => sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'click', x: 100, y: 100, button: 'right' }) }));
-      document.getElementById('mouseDbl').addEventListener('click', () => sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'dblclick', x: 100, y: 100, button: 'left' }) }));
-      document.getElementById('keySend').addEventListener('click', () => {
-        const code = parseInt(document.getElementById('keyInput').value, 10);
-        if (!isNaN(code)) sendWS({ type: 'command', id: 'key-' + Date.now(), hwid: currentClientHwid, cmd: 'keyboard', payload: JSON.stringify({ type: 'key', code, down: true }) });
-      });
       document.addEventListener('keydown', keyHandler);
       function keyHandler(e) {
+        if (!keyboardEnabled) return;
         if (currentTab !== 'userlist' || activeStream !== 'remote') return;
         if (e.repeat) return;
         sendWS({ type: 'command', id: 'key-' + Date.now(), hwid: currentClientHwid, cmd: 'keyboard', payload: JSON.stringify({ type: 'key', code: e.keyCode, down: true }) });
