@@ -347,3 +347,103 @@
       tr.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         openProcContext(e.clientX, e.clientY, tr.dataset.pid, tr.dataset.name, tr);
+      });
+    });
+  }
+
+  function renderFmList() {
+    const box = document.getElementById('fmList'); if (!box) return;
+    const items = window._fmItems || [];
+    const q = (document.getElementById('fmSearch')?.value || '').toLowerCase();
+    const filtered = items.filter(it => !q || it.name.toLowerCase().includes(q));
+    box.innerHTML = filtered.map(it => `
+      <div class="fm-item ${it.isDir ? 'sort-dir' : ''}" data-name="${it.name}" data-dir="${it.isDir ? '1' : '0'}">
+        <span class="icon">${it.isDir ? '📁' : '📄'}</span>
+        <span class="name">${it.name}</span>
+        <span class="size">${it.isDir ? '' : formatSize(it.size)}</span>
+      </div>`).join('') || `<div class="fm-item"><span class="name" style="color:#666;">Empty folder</span></div>`;
+    box.querySelectorAll('.fm-item').forEach(el => {
+      el.addEventListener('dblclick', () => {
+        if (el.dataset.dir !== '1') return;
+        const cur = document.getElementById('fmPath').value;
+        const next = cur.endsWith('\\') ? cur + el.dataset.name : cur + '\\' + el.dataset.name;
+        document.getElementById('fmPath').value = next;
+        listDir(next);
+      });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openFmContext(e.clientX, e.clientY, el.dataset.name, el.dataset.dir === '1');
+      });
+    });
+  }
+
+  function handleResult(msg) {
+    if (msg.cmd === 'processes') {
+      try { procList = JSON.parse(msg.data); } catch { procList = []; }
+      renderProcTable();
+    } else if (msg.cmd === 'files_list') {
+      try { window._fmItems = JSON.parse(msg.data); } catch { window._fmItems = []; }
+      window._fmItems.sort((a, b) => {
+        if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+      renderFmList();
+    } else if (msg.cmd === 'files_delete' || msg.cmd === 'files_rename' || msg.cmd === 'files_download' || msg.cmd === 'kill_process') {
+      const cur = document.getElementById('fmPath')?.value;
+      if (cur) listDir(cur);
+    }
+  }
+
+  function formatSize(s) {
+    if (s == null) return '';
+    if (s < 1024) return s + ' B';
+    if (s < 1024 * 1024) return (s / 1024).toFixed(1) + ' KB';
+    if (s < 1024 * 1024 * 1024) return (s / 1024 / 1024).toFixed(1) + ' MB';
+    return (s / 1024 / 1024 / 1024).toFixed(1) + ' GB';
+  }
+
+  let fmCtx = null;
+  function openFmContext(x, y, name, isDir) {
+    closeCtx();
+    const cur = document.getElementById('fmPath').value;
+    const full = cur.endsWith('\\') ? cur + name : cur + '\\' + name;
+    fmCtx = document.createElement('div');
+    fmCtx.className = 'fm-context';
+    fmCtx.style.left = x + 'px'; fmCtx.style.top = y + 'px';
+    fmCtx.innerHTML = `<div data-act="download">Download</div><div data-act="rename">Rename</div><div data-act="delete">Delete</div>`;
+    document.body.appendChild(fmCtx);
+    fmCtx.querySelectorAll('div').forEach(d => d.addEventListener('click', () => {
+      const act = d.dataset.act;
+      if (act === 'delete') {
+        if (confirm('Delete ' + name + '?')) sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_delete', payload: full });
+      } else if (act === 'rename') {
+        const newName = prompt('New name:', name);
+        if (newName) sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_rename', payload: JSON.stringify({ from: full, to: cur + '\\' + newName }) });
+      } else if (act === 'download') {
+        sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_download', payload: full });
+      }
+      closeCtx();
+    }));
+    setTimeout(() => document.addEventListener('click', closeCtx, { once: true }), 50);
+  }
+
+  function openProcContext(x, y, pid, name, tr) {
+    closeCtx();
+    fmCtx = document.createElement('div');
+    fmCtx.className = 'fm-context';
+    fmCtx.style.left = x + 'px'; fmCtx.style.top = y + 'px';
+    fmCtx.innerHTML = `<div data-act="kill">Kill process</div><div data-act="copy">Copy PID</div><div data-act="close">Close</div>`;
+    document.body.appendChild(fmCtx);
+    fmCtx.querySelectorAll('div').forEach(d => d.addEventListener('click', () => {
+      const act = d.dataset.act;
+      if (act === 'kill') sendWS({ type: 'command', id: 'kill-' + Date.now(), hwid: currentClientHwid, cmd: 'kill_process', payload: pid });
+      else if (act === 'copy') navigator.clipboard?.writeText(pid);
+      else if (act === 'close') tr.remove();
+      closeCtx();
+    }));
+    setTimeout(() => document.addEventListener('click', closeCtx, { once: true }), 50);
+  }
+  function closeCtx() { if (fmCtx) { fmCtx.remove(); fmCtx = null; } }
+
+  switchTab('webrat');
+})();
