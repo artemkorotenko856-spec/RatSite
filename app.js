@@ -26,7 +26,7 @@
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === 'frame') {
         if (!activeStream) return;
-        if (msg.streamId && msg.streamId !== activeStreamId) return;
+        if (msg.streamId && activeStreamId && msg.streamId !== activeStreamId) return;
         frameCount++;
         if (msg.stream === 'remote') {
           const img = document.getElementById('remoteImg');
@@ -230,6 +230,13 @@
             <span class="stream-empty" id="remoteEmpty">Stream is off</span>
             <img id="remoteImg" style="display:none;">
           </div>
+          <div class="toolbar-row">
+            <button class="filter-btn" id="mouseLeft">Mouse: Left</button>
+            <button class="filter-btn" id="mouseRight">Mouse: Right</button>
+            <button class="filter-btn" id="mouseDbl">Mouse: Double</button>
+            <input id="keyInput" placeholder="Key code (e.g. 13)" style="width:140px;">
+            <button class="filter-btn" id="keySend">Send Key</button>
+          </div>
         </div>`;
       const toggle = document.getElementById('remoteToggle');
       const select = document.getElementById('monitorSelect');
@@ -272,6 +279,14 @@
         e.preventDefault();
         sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'wheel', delta: e.deltaY > 0 ? -1 : 1 }) });
       }, { passive: false });
+
+      document.getElementById('mouseLeft').addEventListener('click', () => sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'click', x: 100, y: 100, button: 'left' }) }));
+      document.getElementById('mouseRight').addEventListener('click', () => sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'click', x: 100, y: 100, button: 'right' }) }));
+      document.getElementById('mouseDbl').addEventListener('click', () => sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'dblclick', x: 100, y: 100, button: 'left' }) }));
+      document.getElementById('keySend').addEventListener('click', () => {
+        const code = parseInt(document.getElementById('keyInput').value, 10);
+        if (!isNaN(code)) sendWS({ type: 'command', id: 'key-' + Date.now(), hwid: currentClientHwid, cmd: 'keyboard', payload: JSON.stringify({ type: 'key', code, down: true }) });
+      });
 
       document.addEventListener('keydown', keyHandler);
       function keyHandler(e) {
