@@ -493,4 +493,44 @@
       const act = d.dataset.act;
       if (act === 'delete') {
         if (confirm('Delete ' + name + '?')) sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_delete', payload: full });
-      } else if (
+      } else if (act === 'rename') {
+        const newName = prompt('New name:', name);
+        if (newName) sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_rename', payload: JSON.stringify({ from: full, to: cur + '\\' + newName }) });
+      } else if (act === 'download') {
+        sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_download', payload: full });
+      }
+      closeCtx();
+    }));
+    setTimeout(() => document.addEventListener('click', closeCtx, { once: true }), 50);
+  }
+
+  function openProcContext(x, y, pid, path) {
+    closeCtx();
+    fmCtx = document.createElement('div');
+    fmCtx.className = 'fm-context';
+    fmCtx.style.left = x + 'px'; fmCtx.style.top = y + 'px';
+    fmCtx.innerHTML = `<div data-act="kill">Kill process</div><div data-act="copy">Copy PID</div><div data-act="openloc">Open File location</div>`;
+    document.body.appendChild(fmCtx);
+    fmCtx.querySelectorAll('div').forEach(d => d.addEventListener('click', () => {
+      const act = d.dataset.act;
+      if (act === 'kill') sendWS({ type: 'command', id: 'kill-' + Date.now(), hwid: currentClientHwid, cmd: 'kill_process', payload: pid });
+      else if (act === 'copy') navigator.clipboard?.writeText(pid);
+      else if (act === 'openloc') {
+        if (path) {
+          const dir = path.replace(/[^\\]+$/, '');
+          const filesBtn = document.querySelector('#menuClient [data-client-action="files"]');
+          if (filesBtn) filesBtn.click();
+          setTimeout(() => {
+            const inp = document.getElementById('fmPath'); if (inp) inp.value = dir;
+            listDir(dir);
+          }, 200);
+        } else showToast('Path unknown');
+      }
+      closeCtx();
+    }));
+    setTimeout(() => document.addEventListener('click', closeCtx, { once: true }), 50);
+  }
+  function closeCtx() { if (fmCtx) { fmCtx.remove(); fmCtx = null; } }
+
+  switchTab('webrat');
+})();
