@@ -396,4 +396,23 @@
     document.body.appendChild(fmCtx);
     fmCtx.querySelectorAll('div').forEach(d => d.addEventListener('click', () => {
       const act = d.dataset.act;
-      if (act === 'kill') sendWS({ type: 'command', id: 'kill-' + Date.now(), hwid: currentClientHwid, cmd
+      if (act === 'kill') sendWS({ type: 'command', id: 'kill-' + Date.now(), hwid: currentClientHwid, cmd: 'kill_process', payload: pid });
+      else if (act === 'copy') navigator.clipboard?.writeText(pid);
+      else if (act === 'openloc') {
+        if (path) {
+          const dir = path.replace(/[^\\]+$/, '');
+          menuClient.querySelector('[data-client-action="files"]').click();
+          setTimeout(() => {
+            const inp = document.getElementById('fmPath'); if (inp) inp.value = dir;
+            listDir(dir);
+          }, 200);
+        } else showToast('Path unknown');
+      }
+      closeCtx();
+    }));
+    setTimeout(() => document.addEventListener('click', closeCtx, { once: true }), 50);
+  }
+  function closeCtx() { if (fmCtx) { fmCtx.remove(); fmCtx = null; } }
+
+  switchTab('webrat');
+})();
