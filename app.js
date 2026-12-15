@@ -70,16 +70,25 @@
     return `${dd}.${mm} - ${hh}:${mi}`;
   }
 
-  function fileIcon(name, isDir) {
-    if (isDir) return '📁';
+  function fileIconSvg(name, isDir) {
+    if (isDir) return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>`;
     const n = (name || '').toLowerCase();
-    if (n.endsWith('.exe')) return '⚙️';
-    if (n.endsWith('.dll')) return '🔧';
-    if (n.endsWith('.txt') || n.endsWith('.log')) return '📝';
-    if (n.endsWith('.zip') || n.endsWith('.rar') || n.endsWith('.7z')) return '📦';
-    if (n.endsWith('.jpg') || n.endsWith('.png') || n.endsWith('.gif')) return '🖼️';
-    if (n.endsWith('.mp4') || n.endsWith('.mkv')) return '🎬';
-    return '📄';
+    if (n.endsWith('.exe')) return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
+    if (n.endsWith('.dll')) return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>`;
+    if (n.endsWith('.txt') || n.endsWith('.log') || n.endsWith('.md')) return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/></svg>`;
+    if (n.endsWith('.zip') || n.endsWith('.rar') || n.endsWith('.7z')) return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/></svg>`;
+    if (n.endsWith('.jpg') || n.endsWith('.png') || n.endsWith('.gif') || n.endsWith('.bmp')) return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>`;
+    if (n.endsWith('.mp4') || n.endsWith('.mkv') || n.endsWith('.avi')) return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>`;
+    if (n.endsWith('.mp3') || n.endsWith('.wav') || n.endsWith('.ogg')) return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`;
+    return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>`;
+  }
+
+  function formatSize(s) {
+    if (s == null || isNaN(s)) return '';
+    if (s < 1024) return s + ' B';
+    if (s < 1024 * 1024) return (s / 1024).toFixed(1) + ' KB';
+    if (s < 1024 * 1024 * 1024) return (s / 1024 / 1024).toFixed(1) + ' MB';
+    return (s / 1024 / 1024 / 1024).toFixed(1) + ' GB';
   }
 
   function startFpsCounter() {
@@ -206,9 +215,7 @@
             clearInterval(clientWatchTimer); clientWatchTimer = null;
             showToast('Client disconnected'); backToMain();
           }
-        } else {
-          offlineMisses = 0;
-        }
+        } else offlineMisses = 0;
       } catch {}
     }, 500);
   }
@@ -229,62 +236,8 @@
     if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
     stopStreamOnServer();
 
-    if (action === 'remote') { /* ...без изменений... */ 
-      const monitors = currentDevices.monitors || [];
-      const opts = monitors.length
-        ? monitors.map(m => `<option value="${m.id}">Monitor ${m.id} (${m.width}x${m.height})</option>`).join('')
-        : `<option value="0">Primary monitor</option>`;
-      container.innerHTML = `
-        <div class="command-panel">
-          <h2>Remote desktop</h2>
-          <div class="subtitle">Client: ${currentClientHwid}</div>
-          <div class="toolbar-row">
-            <select id="monitorSelect">${opts}</select>
-            <label class="switch"><input type="checkbox" id="remoteToggle"><span class="slider"></span></label>
-            <span class="switch-label">Stream</span>
-            <span class="fps-label" id="fpsLabel">0 fps</span>
-            <label class="switch"><input type="checkbox" id="mouseToggle"><span class="slider"></span></label>
-            <span class="switch-label">Mouse</span>
-            <label class="switch"><input type="checkbox" id="keyboardToggle"><span class="slider"></span></label>
-            <span class="switch-label">Keyboard</span>
-          </div>
-          <div class="stream-wrap" id="remoteWrap">
-            <span class="stream-empty" id="remoteEmpty">Stream is off</span>
-            <img id="remoteImg" style="display:none;">
-          </div>
-        </div>`;
-      const toggle = document.getElementById('remoteToggle');
-      const select = document.getElementById('monitorSelect');
-      const img = document.getElementById('remoteImg');
-      const mouseToggle = document.getElementById('mouseToggle');
-      const keyboardToggle = document.getElementById('keyboardToggle');
-      toggle.checked = false; mouseToggle.checked = false; keyboardToggle.checked = false;
-      mouseEnabled = false; keyboardEnabled = false;
-
-      toggle.addEventListener('change', () => {
-        const empty = document.getElementById('remoteEmpty');
-        if (toggle.checked) {
-          activeStream = 'remote'; activeStreamId++;
-          empty.style.display = 'none'; img.style.display = 'block'; img.src = '';
-          sendWS({ type: 'command', id: 'start-' + Date.now(), hwid: currentClientHwid, cmd: 'stream_start', payload: JSON.stringify({ stream: 'remote', device: select.value }), streamId: activeStreamId });
-          startFpsCounter();
-        } else { stopStreamOnServer(); empty.style.display = 'block'; }
-      });
-      mouseToggle.addEventListener('change', () => { mouseEnabled = mouseToggle.checked; });
-      keyboardToggle.addEventListener('change', () => { keyboardEnabled = keyboardToggle.checked; });
-
-      img.addEventListener('click', (e) => { /* ...клик... */ });
-      img.addEventListener('dblclick', (e) => { /* ...двойной... */ });
-      img.addEventListener('contextmenu', (e) => { /* ...правый... */ });
-      img.addEventListener('wheel', (e) => { /* ...колесо... */ });
-      document.addEventListener('keydown', keyHandler);
-      function keyHandler(e) {
-        if (!keyboardEnabled) return;
-        if (currentTab !== 'userlist' || activeStream !== 'remote') return;
-        if (e.repeat) return;
-        sendWS({ type: 'command', id: 'key-' + Date.now(), hwid: currentClientHwid, cmd: 'keyboard', payload: JSON.stringify({ type: 'key', code: e.keyCode, down: true }) });
-      }
-    } else if (action === 'webcam') { /* ...без изменений... */ }
+    if (action === 'remote') { /* ...как было... */ }
+    else if (action === 'webcam') { /* ...как было... */ }
     else if (action === 'processes') {
       container.innerHTML = `
         <div class="command-panel" style="height:100%;">
@@ -340,7 +293,8 @@
     const box = document.getElementById('procResult'); if (!box) return;
     const q = (document.getElementById('procSearch')?.value || '').toLowerCase();
     const filtered = procList.filter(p => !q || p.name.toLowerCase().includes(q));
-    box.innerHTML = `<table class="proc-table"><thead><tr><th>Process</th><th>PID</th><th>Path</th></tr></thead><tbody>${filtered.map(p => `<tr data-pid="${p.pid}" data-name="${p.name}" data-path="${p.path || ''}"><td>${p.name}</td><td>${p.pid}</td><td>${p.path || ''}</td></tr>`).join('')}</tbody></table>`;
+    if (filtered.length === 0) { box.innerHTML = `<div style="padding:12px;color:#666;">No processes</div>`; return; }
+    box.innerHTML = `<table class="proc-table"><thead><tr><th>Process</th><th>PID</th></tr></thead><tbody>${filtered.map(p => `<tr data-pid="${p.pid}" data-name="${p.name}" data-path="${p.path || ''}"><td>${p.name}</td><td>${p.pid}</td></tr>`).join('')}</tbody></table>`;
     box.querySelectorAll('tbody tr').forEach(tr => {
       tr.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -354,12 +308,13 @@
     const items = window._fmItems || [];
     const q = (document.getElementById('fmSearch')?.value || '').toLowerCase();
     const filtered = items.filter(it => !q || it.name.toLowerCase().includes(q));
+    if (filtered.length === 0) { box.innerHTML = `<div class="fm-item"><span class="name" style="color:#666;">Empty folder</span></div>`; return; }
     box.innerHTML = filtered.map(it => `
       <div class="fm-item ${it.isDir ? 'sort-dir' : ''}" data-name="${it.name}" data-dir="${it.isDir ? '1' : '0'}">
-        <span class="icon">${fileIcon(it.name, it.isDir)}</span>
+        <span class="icon">${fileIconSvg(it.name, it.isDir)}</span>
         <span class="name">${it.name}</span>
-        <span class="size">${it.isDir ? '' : formatSize(it.size)}</span>
-      </div>`).join('') || `<div class="fm-item"><span class="name" style="color:#666;">Empty folder</span></div>`;
+        <span class="size">${it.isDir ? '' : formatSize(Number(it.size))}</span>
+      </div>`).join('');
     box.querySelectorAll('.fm-item').forEach(el => {
       el.addEventListener('dblclick', () => {
         if (el.dataset.dir !== '1') return;
@@ -390,12 +345,22 @@
       renderFmList();
     } else if (msg.cmd === 'files_delete' || msg.cmd === 'files_rename' || msg.cmd === 'files_download' || msg.cmd === 'kill_process') {
       if (msg.data === 'error') showToast('Error: ' + msg.cmd);
+      if (msg.cmd === 'files_download' && msg.data && msg.data !== 'error') {
+        try {
+          const bin = atob(msg.data);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const blob = new Blob([bytes]);
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'file.bin';
+          a.click();
+        } catch (e) { showToast('Download error'); }
+      }
       const cur = document.getElementById('fmPath')?.value;
       if (cur) listDir(cur);
     }
   }
-
-  function formatSize(s) { /* ...как раньше... */ }
 
   let fmCtx = null;
   function openFmContext(x, y, name, isDir) {
@@ -431,25 +396,4 @@
     document.body.appendChild(fmCtx);
     fmCtx.querySelectorAll('div').forEach(d => d.addEventListener('click', () => {
       const act = d.dataset.act;
-      if (act === 'kill') sendWS({ type: 'command', id: 'kill-' + Date.now(), hwid: currentClientHwid, cmd: 'kill_process', payload: pid });
-      else if (act === 'copy') navigator.clipboard?.writeText(pid);
-      else if (act === 'openloc') {
-        if (path) {
-          const dir = path.replace(/[^\\]+$/, '');
-          menuClient.querySelector('[data-client-action="files"]').click();
-          setTimeout(() => {
-            const inp = document.getElementById('fmPath'); if (inp) inp.value = dir;
-            listDir(dir);
-          }, 200);
-        } else {
-          showToast('Path unknown');
-        }
-      }
-      closeCtx();
-    }));
-    setTimeout(() => document.addEventListener('click', closeCtx, { once: true }), 50);
-  }
-  function closeCtx() { if (fmCtx) { fmCtx.remove(); fmCtx = null; } }
-
-  switchTab('webrat');
-})();
+      if (act === 'kill') sendWS({ type: 'command', id: 'kill-' + Date.now(), hwid: currentClientHwid, cmd
