@@ -1,4 +1,5 @@
 (() => {
+  const API_KEY = 'webrat-secret-key-2026';
   const container = document.getElementById('tableContainer');
   const menuMain = document.getElementById('menuMain');
   const menuClient = document.getElementById('menuClient');
@@ -44,7 +45,12 @@
   }
   connectWS();
 
-  function sendWS(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+  function sendWS(obj) {
+    if (ws && ws.readyState === 1) {
+      obj.key = API_KEY;
+      ws.send(JSON.stringify(obj));
+    }
+  }
 
   function showToast(text) {
     const old = document.querySelector('.toast'); if (old) old.remove();
