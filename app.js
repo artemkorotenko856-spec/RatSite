@@ -53,6 +53,16 @@
     setTimeout(() => t.remove(), 3000);
   }
 
+  function formatLastSeen(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}.${mm} - ${hh}:${mi}`;
+  }
+
   function startFpsCounter() {
     frameCount = 0; if (fpsTimer) clearInterval(fpsTimer);
     fpsTimer = setInterval(() => {
@@ -146,7 +156,7 @@
       return `<tr class="user-row" data-hwid="${v.hwid}">
         <td><span class="pc-status ${st}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span></td>
         <td>${v.hwid || 'N/A'}</td><td>${v.pcName || ''}</td><td>${v.ip || ''}</td>
-        <td>${flag}${v.country || ''}</td><td>${v.os || ''}</td><td>just now</td></tr>`;
+        <td>${flag}${v.country || ''}</td><td>${v.os || ''}</td><td>${formatLastSeen(v.lastSeen)}</td></tr>`;
     }).join('');
     wrap.innerHTML = `<table class="user-list-table"><thead><tr><th></th><th>HWID</th><th>PC Name</th><th>IP</th><th>Country</th><th>OS</th><th>Last Online</th></tr></thead><tbody>${rows || `<tr><td colspan="7" style="text-align:center;color:#666;padding:24px;">No clients</td></tr>`}</tbody></table>`;
     wrap.querySelectorAll('.user-row').forEach(tr => tr.addEventListener('click', () => openClientMenu(tr.dataset.hwid)));
@@ -366,7 +376,7 @@
     box.querySelectorAll('tbody tr').forEach(tr => {
       tr.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        openProcContext(e.clientX, e.clientY, tr.dataset.pid, tr.dataset.name, tr);
+        openProcContext(e.clientX, e.clientY, tr.dataset.pid);
       });
     });
   }
@@ -449,18 +459,17 @@
     setTimeout(() => document.addEventListener('click', closeCtx, { once: true }), 50);
   }
 
-  function openProcContext(x, y, pid, name, tr) {
+  function openProcContext(x, y, pid) {
     closeCtx();
     fmCtx = document.createElement('div');
     fmCtx.className = 'fm-context';
     fmCtx.style.left = x + 'px'; fmCtx.style.top = y + 'px';
-    fmCtx.innerHTML = `<div data-act="kill">Kill process</div><div data-act="copy">Copy PID</div><div data-act="close">Close</div>`;
+    fmCtx.innerHTML = `<div data-act="kill">Kill process</div><div data-act="copy">Copy PID</div>`;
     document.body.appendChild(fmCtx);
     fmCtx.querySelectorAll('div').forEach(d => d.addEventListener('click', () => {
       const act = d.dataset.act;
       if (act === 'kill') sendWS({ type: 'command', id: 'kill-' + Date.now(), hwid: currentClientHwid, cmd: 'kill_process', payload: pid });
       else if (act === 'copy') navigator.clipboard?.writeText(pid);
-      else if (act === 'close') tr.remove();
       closeCtx();
     }));
     setTimeout(() => document.addEventListener('click', closeCtx, { once: true }), 50);
