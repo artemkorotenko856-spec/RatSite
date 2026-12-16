@@ -30,10 +30,7 @@
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === 'frame') {
         if (!activeStream) return;
-        if (msg.stream && msg.stream !== activeStream) return;   // <-- сравнение по stream, а не только по id
-        if (msg.streamId && activeStreamId && msg.streamId !== activeStreamId) {
-          // всё равно рисуем, если stream совпал — страховка от рассинхрона id
-        }
+        if (msg.stream && msg.stream !== activeStream) return;
         frameCount++;
         if (msg.stream === 'remote') {
           const img = document.getElementById('remoteImg');
@@ -247,7 +244,6 @@
     if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
     procList = [];
     window._fmItems = [];
-    // ВАЖНО: не сбрасываем стрим при переходе между категориями, если язык был включён
     if (action !== 'remote' && action !== 'webcam') {
       stopStreamOnServer();
     }
