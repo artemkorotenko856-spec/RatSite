@@ -15,7 +15,7 @@
   let fpsTimer = null;
   let clientWatchTimer = null;
   let procList = [];
-  let procBusy = false;          // не шлём новый processes, пока не пришёл ответ
+  let procBusy = false;
   let mouseEnabled = false;
   let keyboardEnabled = false;
   let procTimeout = null;
@@ -26,7 +26,9 @@
   function connectWS() {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     ws = new WebSocket(proto + location.host);
-    ws.onopen = () => { if (currentClientHwid) ws.send(JSON.stringify({ type: 'watch', hwid: currentClientHwid })); };
+    ws.onopen = () => {
+      if (currentClientHwid) ws.send(JSON.stringify({ type: 'watch', hwid: currentClientHwid }));
+    };
     ws.onmessage = (ev) => {
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === 'frame') {
@@ -40,7 +42,9 @@
           const img = document.getElementById('webcamImg');
           if (img) { img.src = 'data:image/jpeg;base64,' + msg.data; img.style.display = 'block'; }
         }
-      } else if (msg.type === 'result') handleResult(msg);
+      } else if (msg.type === 'result') {
+        handleResult(msg);
+      }
     };
     ws.onclose = () => setTimeout(connectWS, 2000);
   }
@@ -463,24 +467,23 @@
   }
 
   function handleResult(msg) {
-    if (String(msg.cmd || '').trim() === 'processes') {
+    if (!msg || msg.type !== 'result') return;
+    const cmd = String(msg.cmd || '').trim();
+    if (cmd === 'processes') {
       if (procTimeout) { clearTimeout(procTimeout); procTimeout = null; }
       procBusy = false;
       try { procList = typeof msg.data === 'string' ? JSON.parse(msg.data) : (msg.data || []); }
       catch { procList = []; }
       renderProcTable();
-    } else if (String(msg.cmd || '').trim() === 'files_list') {
+    } else if (cmd === 'files_list') {
       if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
       try { window._fmItems = typeof msg.data === 'string' ? JSON.parse(msg.data) : (msg.data || []); }
       catch { window._fmItems = []; }
-      window._fmItems.sort((a, b) => {
-        if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-        return a.name.localeCompare(b.name);
-      });
+      window._fmItems.sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name)));
       renderFmList();
-    } else if (msg.cmd === 'files_delete' || msg.cmd === 'files_rename' || msg.cmd === 'files_download' || msg.cmd === 'kill_process') {
-      if (msg.data === 'error') showToast('Error: ' + msg.cmd);
-      if (msg.cmd === 'files_download' && msg.data && msg.data !== 'error') {
+    } else if (cmd === 'files_delete' || cmd === 'files_rename' || cmd === 'files_download' || cmd === 'kill_process') {
+      if (msg.data === 'error') showToast('Error: ' + cmd);
+      if (cmd === 'files_download' && msg.data && msg.data !== 'error') {
         try {
           const bin = atob(msg.data);
           const bytes = new Uint8Array(bin.length);
