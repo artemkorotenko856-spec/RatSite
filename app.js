@@ -20,6 +20,7 @@
   let procTimeout = null;
   let fmTimeout = null;
   let offlineMisses = 0;
+  let _cmdSeq = 0;            // уникальные id команд
 
   function connectWS() {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -123,7 +124,7 @@
   function stopStreamOnServer() {
     if (currentClientHwid) {
       activeStreamId++;
-      sendWS({ type: 'command', id: 'stop-' + Date.now(), hwid: currentClientHwid, cmd: 'stream_stop', payload: 'all', streamId: activeStreamId });
+      sendWS({ type: 'command', id: 'stop-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'stream_stop', payload: 'all', streamId: activeStreamId });
     }
     activeStream = null; stopFpsCounter();
     ['remoteImg', 'webcamImg'].forEach(id => {
@@ -228,6 +229,8 @@
     stopStreamOnServer(); sendWS({ type: 'unwatch' });
     currentClientHwid = null;
     if (procsTimer) { clearInterval(procsTimer); procsTimer = null; }
+    if (procTimeout) { clearTimeout(procTimeout); procTimeout = null; }
+    if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
     const menuMain = document.getElementById('menuMain');
     const menuClient = document.getElementById('menuClient');
     if (menuClient) menuClient.style.display = 'none';
@@ -278,7 +281,7 @@
         if (toggle.checked) {
           activeStream = 'remote'; activeStreamId++;
           empty.style.display = 'none'; img.style.display = 'block'; img.src = '';
-          sendWS({ type: 'command', id: 'start-' + Date.now(), hwid: currentClientHwid, cmd: 'stream_start', payload: JSON.stringify({ stream: 'remote', device: select.value }), streamId: activeStreamId });
+          sendWS({ type: 'command', id: 'start-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'stream_start', payload: JSON.stringify({ stream: 'remote', device: select.value }), streamId: activeStreamId });
           startFpsCounter();
         } else { stopStreamOnServer(); empty.style.display = 'block'; }
       });
@@ -290,14 +293,14 @@
         const rect = img.getBoundingClientRect();
         const x = Math.round((e.clientX - rect.left) * img.naturalWidth / rect.width);
         const y = Math.round((e.clientY - rect.top) * img.naturalHeight / rect.height);
-        sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'click', x, y, button: 'left' }) });
+        sendWS({ type: 'command', id: 'mouse-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'click', x, y, button: 'left' }) });
       });
       img.addEventListener('dblclick', (e) => {
         if (!mouseEnabled) return;
         const rect = img.getBoundingClientRect();
         const x = Math.round((e.clientX - rect.left) * img.naturalWidth / rect.width);
         const y = Math.round((e.clientY - rect.top) * img.naturalHeight / rect.height);
-        sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'dblclick', x, y, button: 'left' }) });
+        sendWS({ type: 'command', id: 'mouse-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'dblclick', x, y, button: 'left' }) });
       });
       img.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -305,12 +308,12 @@
         const rect = img.getBoundingClientRect();
         const x = Math.round((e.clientX - rect.left) * img.naturalWidth / rect.width);
         const y = Math.round((e.clientY - rect.top) * img.naturalHeight / rect.height);
-        sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'click', x, y, button: 'right' }) });
+        sendWS({ type: 'command', id: 'mouse-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'click', x, y, button: 'right' }) });
       });
       img.addEventListener('wheel', (e) => {
         e.preventDefault();
         if (!mouseEnabled) return;
-        sendWS({ type: 'command', id: 'mouse-' + Date.now(), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'wheel', delta: e.deltaY > 0 ? -1 : 1 }) });
+        sendWS({ type: 'command', id: 'mouse-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'mouse', payload: JSON.stringify({ type: 'wheel', delta: e.deltaY > 0 ? -1 : 1 }) });
       }, { passive: false });
 
       document.addEventListener('keydown', keyHandler);
@@ -318,7 +321,7 @@
         if (!keyboardEnabled) return;
         if (currentTab !== 'userlist' || activeStream !== 'remote') return;
         if (e.repeat) return;
-        sendWS({ type: 'command', id: 'key-' + Date.now(), hwid: currentClientHwid, cmd: 'keyboard', payload: JSON.stringify({ type: 'key', code: e.keyCode, down: true }) });
+        sendWS({ type: 'command', id: 'key-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'keyboard', payload: JSON.stringify({ type: 'key', code: e.keyCode, down: true }) });
       }
     } else if (action === 'webcam') {
       const cams = currentDevices.cameras || [];
@@ -349,7 +352,7 @@
         if (toggle.checked) {
           activeStream = 'webcam'; activeStreamId++;
           empty.style.display = 'none'; img.style.display = 'block'; img.src = '';
-          sendWS({ type: 'command', id: 'start-' + Date.now(), hwid: currentClientHwid, cmd: 'stream_start', payload: JSON.stringify({ stream: 'webcam', device: select.value }), streamId: activeStreamId });
+          sendWS({ type: 'command', id: 'start-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'stream_start', payload: JSON.stringify({ stream: 'webcam', device: select.value }), streamId: activeStreamId });
           startFpsCounter();
         } else { stopStreamOnServer(); empty.style.display = 'block'; }
       });
@@ -365,7 +368,7 @@
         </div>`;
       document.getElementById('procSearch').addEventListener('input', renderProcTable);
       const refresh = () => {
-        sendWS({ type: 'command', id: 'proc-' + Date.now(), hwid: currentClientHwid, cmd: 'processes', payload: '' });
+        sendWS({ type: 'command', id: 'proc-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'processes', payload: '' });
         if (procTimeout) clearTimeout(procTimeout);
         procTimeout = setTimeout(() => {
           const box = document.getElementById('procResult');
@@ -396,7 +399,7 @@
   function listDir(path) {
     const box = document.getElementById('fmList');
     if (box) box.innerHTML = `<div class="fm-item"><span class="name" style="color:#666;">Loading…</span></div>`;
-    sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_list', payload: path });
+    sendWS({ type: 'command', id: 'fm-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'files_list', payload: path });
     if (fmTimeout) clearTimeout(fmTimeout);
     fmTimeout = setTimeout(() => {
       const b = document.getElementById('fmList');
@@ -409,10 +412,7 @@
     const q = (document.getElementById('procSearch')?.value || '').toLowerCase();
     const filtered = procList.filter(p => !q || p.name.toLowerCase().includes(q));
     if (filtered.length === 0) {
-      // если данных ещё не было — Loading; если пришёл пустой массив — No processes
-      box.innerHTML = procList.length === 0
-        ? `<div style="padding:12px;color:#666;">Loading…</div>`
-        : `<div style="padding:12px;color:#666;">No processes</div>`;
+      box.innerHTML = `<div style="padding:12px;color:#666;">No processes</div>`;
       return;
     }
     box.innerHTML = `<table class="proc-table"><thead><tr><th>Process</th><th>PID</th></tr></thead><tbody>${filtered.map(p => `<tr data-pid="${p.pid}" data-name="${p.name}" data-path="${p.path || ''}"><td>${p.name}</td><td>${p.pid}</td></tr>`).join('')}</tbody></table>`;
@@ -496,12 +496,12 @@
     fmCtx.querySelectorAll('div').forEach(d => d.addEventListener('click', () => {
       const act = d.dataset.act;
       if (act === 'delete') {
-        if (confirm('Delete ' + name + '?')) sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_delete', payload: full });
+        if (confirm('Delete ' + name + '?')) sendWS({ type: 'command', id: 'fm-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'files_delete', payload: full });
       } else if (act === 'rename') {
         const newName = prompt('New name:', name);
-        if (newName) sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_rename', payload: JSON.stringify({ from: full, to: cur + '\\' + newName }) });
+        if (newName) sendWS({ type: 'command', id: 'fm-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'files_rename', payload: JSON.stringify({ from: full, to: cur + '\\' + newName }) });
       } else if (act === 'download') {
-        sendWS({ type: 'command', id: 'fm-' + Date.now(), hwid: currentClientHwid, cmd: 'files_download', payload: full });
+        sendWS({ type: 'command', id: 'fm-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'files_download', payload: full });
       }
       closeCtx();
     }));
@@ -517,7 +517,7 @@
     document.body.appendChild(fmCtx);
     fmCtx.querySelectorAll('div').forEach(d => d.addEventListener('click', () => {
       const act = d.dataset.act;
-      if (act === 'kill') sendWS({ type: 'command', id: 'kill-' + Date.now(), hwid: currentClientHwid, cmd: 'kill_process', payload: pid });
+      if (act === 'kill') sendWS({ type: 'command', id: 'kill-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'kill_process', payload: pid });
       else if (act === 'copy') navigator.clipboard?.writeText(pid);
       else if (act === 'openloc') {
         if (path) {
