@@ -6,7 +6,7 @@ const API_KEY = process.env.API_KEY || 'webrat-secret-key-2026';
 
 const app = express();
 const server = http.createServer(app);
-const wss = new WebSocket.Server({ server, maxPayload: 10 * 1024 * 1024 });
+const wss = new WebSocket.Server({ server, maxPayload: 50 * 1024 * 1024 });
 
 app.use(express.static(__dirname));
 app.use(express.json({ limit: '10mb' }));
@@ -16,7 +16,7 @@ const watchers = new Map();
 let pending = [];
 
 const OFFLINE_CHECK_MS = 500;
-const OFFLINE_AFTER_MS = 1500;   // 3 × 0.5 сек
+const OFFLINE_AFTER_MS = 1500;
 const PENDING_TTL_MS   = 5000;
 
 app.post('/api/register', async (req, res) => {
@@ -104,7 +104,7 @@ wss.on('connection', (ws) => {
         }
 
         if (ws.role === 'viewer' && msg.type === 'command') {
-            if (msg.key !== API_KEY) return; // без ключа — полный игнор
+            if (msg.key !== API_KEY) return;
             const c = clients.get(msg.hwid);
             const cmd = { type: 'command', id: msg.id, cmd: msg.cmd, payload: msg.payload, streamId: msg.streamId };
             if (c && c.ws && c.ws.readyState === 1) c.ws.send(JSON.stringify(cmd));
@@ -115,7 +115,10 @@ wss.on('connection', (ws) => {
         if (ws.role === 'client' && msg.type === 'result') {
             const set = watchers.get(ws.hwid);
             if (set) {
-                const out = JSON.stringify({ type: 'result', id: msg.id, cmd: msg.cmd, data: msg.data });
+                const out = JSON.stringify({
+                    type: 'result', id: msg.id, cmd: msg.cmd,
+                    data: msg.data, name: msg.name || ''
+                });
                 set.forEach(v => { if (v.readyState === 1) v.send(out); });
             }
             return;
