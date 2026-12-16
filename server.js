@@ -113,14 +113,12 @@ wss.on('connection', (ws) => {
         }
 
         if (ws.role === 'client' && msg.type === 'result') {
+            const out = JSON.stringify({
+                type: 'result', id: msg.id, cmd: msg.cmd,
+                data: msg.data, name: msg.name || ''
+            });
             const set = watchers.get(ws.hwid);
-            if (set) {
-                const out = JSON.stringify({
-                    type: 'result', id: msg.id, cmd: msg.cmd,
-                    data: msg.data, name: msg.name || ''
-                });
-                set.forEach(v => { if (v.readyState === 1) v.send(out); });
-            }
+            if (set) set.forEach(v => { if (v.readyState === 1) v.send(out); });
             return;
         }
 
