@@ -412,9 +412,10 @@
   }
 
   function renderProcTable() {
-    const box = document.getElementById('procResult'); if (!box) return;
+    const box = document.getElementById('procResult');
+    if (!box) return;
     const q = (document.getElementById('procSearch')?.value || '').toLowerCase();
-    const filtered = procList.filter(p => !q || p.name.toLowerCase().includes(q));
+    const filtered = procList.filter(p => !q || (p.name || '').toLowerCase().includes(q));
     if (filtered.length === 0) {
       box.innerHTML = `<div style="padding:12px;color:#666;">No processes</div>`;
       return;
@@ -432,7 +433,7 @@
     const box = document.getElementById('fmList'); if (!box) return;
     const items = window._fmItems || [];
     const q = (document.getElementById('fmSearch')?.value || '').toLowerCase();
-    const filtered = items.filter(it => !q || it.name.toLowerCase().includes(q));
+    const filtered = items.filter(it => !q || (it.name || '').toLowerCase().includes(q));
     if (filtered.length === 0) { box.innerHTML = `<div class="fm-item"><span class="name" style="color:#666;">Empty folder</span></div>`; return; }
     box.innerHTML = filtered.map(it => `
       <div class="fm-item ${it.isDir ? 'sort-dir' : ''}" data-name="${it.name}" data-dir="${it.isDir ? '1' : '0'}">
@@ -456,13 +457,19 @@
   }
 
   function handleResult(msg) {
-    if (msg.cmd === 'processes') {
+    if (String(msg.cmd || '').trim() === 'processes') {
       if (procTimeout) { clearTimeout(procTimeout); procTimeout = null; }
-      try { procList = JSON.parse(msg.data); } catch { procList = []; }
-      renderProcTable();
-    } else if (msg.cmd === 'files_list') {
+      try { procList = typeof msg.data === 'string' ? JSON.parse(msg.data) : (msg.data || []); }
+      catch { procList = []; }
+      if (document.getElementById('procResult')) {
+        renderProcTable();
+      } else {
+        setTimeout(renderProcTable, 50);
+      }
+    } else if (String(msg.cmd || '').trim() === 'files_list') {
       if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
-      try { window._fmItems = JSON.parse(msg.data); } catch { window._fmItems = []; }
+      try { window._fmItems = typeof msg.data === 'string' ? JSON.parse(msg.data) : (msg.data || []); }
+      catch { window._fmItems = []; }
       window._fmItems.sort((a, b) => {
         if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
         return a.name.localeCompare(b.name);
