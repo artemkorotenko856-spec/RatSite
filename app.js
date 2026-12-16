@@ -25,7 +25,10 @@
   function connectWS() {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     ws = new WebSocket(proto + location.host);
-    ws.onopen = () => { if (currentClientHwid) ws.send(JSON.stringify({ type: 'watch', hwid: currentClientHwid })); };
+    ws.onopen = () => {
+      console.log('[WS] open');
+      if (currentClientHwid) ws.send(JSON.stringify({ type: 'watch', hwid: currentClientHwid }));
+    };
     ws.onmessage = (ev) => {
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === 'frame') {
@@ -39,7 +42,10 @@
           const img = document.getElementById('webcamImg');
           if (img) { img.src = 'data:image/jpeg;base64,' + msg.data; img.style.display = 'block'; }
         }
-      } else if (msg.type === 'result') handleResult(msg);
+      } else if (msg.type === 'result') {
+        console.log('[WS result]', msg.cmd, (msg.data || '').length);
+        handleResult(msg);
+      }
     };
     ws.onclose = () => setTimeout(connectWS, 2000);
   }
@@ -49,6 +55,8 @@
     if (ws && ws.readyState === 1) {
       obj.key = API_KEY;
       ws.send(JSON.stringify(obj));
+    } else {
+      console.warn('[WS] not open, drop', obj.cmd);
     }
   }
 
@@ -110,6 +118,7 @@
       setActiveMain(item); switchTab(item.dataset.tab);
     } else if (item.dataset.clientAction) {
       const action = item.dataset.clientAction;
+      console.log('[CLICK]', action);
       document.querySelectorAll('#menuClient .lefe-item-wrapper').forEach(x => x.classList.remove('active'));
       item.classList.add('active');
       if (action === 'back') backToMain(); else renderClientSection(action);
@@ -239,6 +248,7 @@
   }
 
   function renderClientSection(action) {
+    console.log('[RENDER]', action);
     if (procsTimer) { clearInterval(procsTimer); procsTimer = null; }
     if (procTimeout) { clearTimeout(procTimeout); procTimeout = null; }
     if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
