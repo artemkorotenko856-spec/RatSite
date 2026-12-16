@@ -15,6 +15,7 @@
   let fpsTimer = null;
   let clientWatchTimer = null;
   let procList = [];
+  let procBusy = false;          // не шлём новый processes, пока не пришёл ответ
   let mouseEnabled = false;
   let keyboardEnabled = false;
   let procTimeout = null;
@@ -25,9 +26,7 @@
   function connectWS() {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     ws = new WebSocket(proto + location.host);
-    ws.onopen = () => {
-      if (currentClientHwid) ws.send(JSON.stringify({ type: 'watch', hwid: currentClientHwid }));
-    };
+    ws.onopen = () => { if (currentClientHwid) ws.send(JSON.stringify({ type: 'watch', hwid: currentClientHwid })); };
     ws.onmessage = (ev) => {
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === 'frame') {
@@ -233,6 +232,7 @@
     if (procsTimer) { clearInterval(procsTimer); procsTimer = null; }
     if (procTimeout) { clearTimeout(procTimeout); procTimeout = null; }
     if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
+    procBusy = false;
     const menuMain = document.getElementById('menuMain');
     const menuClient = document.getElementById('menuClient');
     if (menuClient) menuClient.style.display = 'none';
@@ -245,6 +245,7 @@
     if (procTimeout) { clearTimeout(procTimeout); procTimeout = null; }
     if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
     procList = [];
+    procBusy = false;
     window._fmItems = [];
     if (action !== 'remote' && action !== 'webcam') {
       stopStreamOnServer();
@@ -374,15 +375,18 @@
         </div>`;
       document.getElementById('procSearch').addEventListener('input', renderProcTable);
       const refresh = () => {
+        if (procBusy) return;
+        procBusy = true;
         sendWS({ type: 'command', id: 'proc-' + (_cmdSeq++), hwid: currentClientHwid, cmd: 'processes', payload: '' });
         if (procTimeout) clearTimeout(procTimeout);
         procTimeout = setTimeout(() => {
+          procBusy = false;
           const box = document.getElementById('procResult');
           if (box && procList.length === 0) box.textContent = 'No response from client';
         }, 5000);
       };
       refresh();
-      procsTimer = setInterval(refresh, 2000);
+      procsTimer = setInterval(refresh, 3000);
     } else if (action === 'files') {
       container.innerHTML = `
         <div class="command-panel" style="height:100%;">
@@ -461,6 +465,7 @@
   function handleResult(msg) {
     if (String(msg.cmd || '').trim() === 'processes') {
       if (procTimeout) { clearTimeout(procTimeout); procTimeout = null; }
+      procBusy = false;
       try { procList = typeof msg.data === 'string' ? JSON.parse(msg.data) : (msg.data || []); }
       catch { procList = []; }
       renderProcTable();
