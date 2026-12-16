@@ -20,7 +20,7 @@
   let procTimeout = null;
   let fmTimeout = null;
   let offlineMisses = 0;
-  let _cmdSeq = 0;            // уникальные id команд
+  let _cmdSeq = 0;
 
   function connectWS() {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -242,6 +242,8 @@
     if (procsTimer) { clearInterval(procsTimer); procsTimer = null; }
     if (procTimeout) { clearTimeout(procTimeout); procTimeout = null; }
     if (fmTimeout) { clearTimeout(fmTimeout); fmTimeout = null; }
+    procList = [];
+    window._fmItems = [];
     stopStreamOnServer();
 
     if (action === 'remote') {
