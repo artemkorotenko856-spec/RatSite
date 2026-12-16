@@ -21,7 +21,6 @@
   let fmTimeout = null;
   let offlineMisses = 0;
 
-  // --- WebSocket ---
   function connectWS() {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     ws = new WebSocket(proto + location.host);
@@ -103,7 +102,6 @@
     const el = document.getElementById('fpsLabel'); if (el) el.textContent = '0 fps';
   }
 
-  // --- Делегирование событий левой панели ---
   document.addEventListener('click', (e) => {
     const item = e.target.closest('.lefe-item-wrapper');
     if (!item) return;
@@ -410,7 +408,13 @@
     const box = document.getElementById('procResult'); if (!box) return;
     const q = (document.getElementById('procSearch')?.value || '').toLowerCase();
     const filtered = procList.filter(p => !q || p.name.toLowerCase().includes(q));
-    if (filtered.length === 0) { box.innerHTML = `<div style="padding:12px;color:#666;">No processes</div>`; return; }
+    if (filtered.length === 0) {
+      // если данных ещё не было — Loading; если пришёл пустой массив — No processes
+      box.innerHTML = procList.length === 0
+        ? `<div style="padding:12px;color:#666;">Loading…</div>`
+        : `<div style="padding:12px;color:#666;">No processes</div>`;
+      return;
+    }
     box.innerHTML = `<table class="proc-table"><thead><tr><th>Process</th><th>PID</th></tr></thead><tbody>${filtered.map(p => `<tr data-pid="${p.pid}" data-name="${p.name}" data-path="${p.path || ''}"><td>${p.name}</td><td>${p.pid}</td></tr>`).join('')}</tbody></table>`;
     box.querySelectorAll('tbody tr').forEach(tr => {
       tr.addEventListener('contextmenu', (e) => {
@@ -470,7 +474,7 @@
           const blob = new Blob([bytes]);
           const a = document.createElement('a');
           a.href = URL.createObjectURL(blob);
-          a.download = 'file.bin';
+          a.download = msg.name || 'file.bin';
           a.click();
         } catch (e) { showToast('Download error'); }
       }
