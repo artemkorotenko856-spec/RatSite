@@ -369,10 +369,28 @@ const server = http.createServer(async (req, res) => {
     if (action === 'file' && req.method === 'GET') {
       if (!c) return notFound(res);
       const target = url.searchParams.get('path') || '';
-      const cid = queue(c.id, 'dl', target);
-      const out = await waitOut(c, cid);
-      if (!out.ok || !out.data || out.data === '__too_big__') return json(res, 400, { error: out.data || 'не прочитано' });
-      const buf = Buffer.from(out.data, 'base64');
+      const CH = 512 * 1024;
+      let offset = 0;
+      let size = -1;
+      const parts = [];
+
+      for (;;) {
+        const cid = queue(c.id, 'dl', target, offset + ':' + CH);
+        const out = await waitOut(c, cid, 60000);
+        if (!out.ok) return json(res, 400, { error: out.data || 'не прочитано' });
+
+        let meta = null;
+        try { meta = JSON.parse(out.data); } catch {}
+        if (!meta) return json(res, 400, { error: 'битый ответ агента' });
+
+        if (size < 0) size = Number(meta.size) || 0;
+        const buf = Buffer.from(meta.data || '', 'base64');
+        if (buf.length) parts.push(buf);
+        offset += buf.length;
+        if (offset >= size || buf.length === 0) break;
+      }
+
+      const buf = Buffer.concat(parts);
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
         'Content-Length': buf.length,
