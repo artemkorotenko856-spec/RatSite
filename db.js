@@ -14,6 +14,7 @@ const auth = require('./auth');
 const ACCOUNTS = [
   { name: 'dodo_paca', pass: 'dodo5103467', premium: true, admin: true },
   { name: 'ITTM20230', pass: 'ITTM20230', premium: true, admin: false },
+  { name: 'improve', pass: 'KrutoiPacik777', premium: true, admin: false },
 ];
 
 const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin';
