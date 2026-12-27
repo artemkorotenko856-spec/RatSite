@@ -101,6 +101,7 @@ const ownClients = (u) => [...CLIENTS.values()].filter((c) => canSee(u, c));
 function view(c) {
   return {
     id: c.id, host: c.host, os: c.os, user: c.user, ip: c.ip, tag: c.tag,
+    owner: db.findById(c.owner)?.login || '—',
     build: c.build, status: Date.now() - c.last < ONLINE_MS ? 'on' : 'off', last: c.last
   };
 }
@@ -185,6 +186,8 @@ setInterval(() => {
   }
 }, 60000).unref?.();
 
+for (const c of CLIENTS.values()) c.owner = db.resolveOwner(c.owner);
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = url.pathname;
@@ -201,7 +204,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/agent/register') {
       const b = await readBody(req);
       const id = String(b.id || '').slice(0, 64) || crypto.randomBytes(8).toString('hex');
-      const owner = String(b.owner || '').slice(0, 64);
+      const owner = db.resolveOwner(String(b.owner || '').slice(0, 64));
       const c = CLIENTS.get(id) || {
         id, first: Date.now(), queue: [], out: new Map(), stream: false, scale: 2,
         subs: new Set(), frames: 0, fps: 0,
@@ -210,18 +213,18 @@ const server = http.createServer(async (req, res) => {
       };
 
       const host = String(b.host || '?').slice(0, 64);
-      const user = String(b.user || '?').slice(0, 64);
+      const user2 = String(b.user || '?').slice(0, 64);
 
       for (const [oid, oc] of CLIENTS) {
         if (oid === id) continue;
-        if (oc.host === host && oc.user === user && (oc.owner || '') === owner &&
+        if (oc.host === host && oc.user === user2 && (oc.owner || '') === owner &&
             oc.subs.size === 0 && oc.camSubs.size === 0) {
           CLIENTS.delete(oid);
         }
       }
 
       Object.assign(c, {
-        host, user,
+        host, user: user2,
         owner: owner || c.owner || '',
         os: String(b.os || '?').slice(0, 64),
         tag: String(b.tag || '').slice(0, 32),
@@ -355,6 +358,64 @@ const server = http.createServer(async (req, res) => {
     if (!user) return redirect(res, '/login');
     db.setSnow(user, !snowOf(user));
     return redirect(res, '/app/settings');
+  }
+
+  if (p === '/api/password' && req.method === 'POST') {
+    if (!user) return redirect(res, '/login');
+    const { current = '', next = '' } = await readBody(req);
+    const fail = (msg) => html(res, 400, pages.settingsPage(user, accentOf(user), snowOf(user), msg, ''));
+    if (!auth.verify(String(current), user)) return fail('текущий пароль неверный');
+    if (String(next).length < 4) return fail('новый пароль от 4 символов');
+    const salt = crypto.randomBytes(16).toString('hex');
+    db.setPassword(user, auth.hash(String(next), salt), salt);
+    return html(res, 200, pages.settingsPage(user, accentOf(user), snowOf(user), '', 'пароль обновлён'));
+  }
+
+  if (p === '/api/account/delete' && req.method === 'POST') {
+    if (!user) return redirect(res, '/login');
+    const { password = '' } = await readBody(req);
+    const fail = (msg) => html(res, 400, pages.settingsPage(user, accentOf(user), snowOf(user), msg, ''));
+    if (!auth.verify(String(password), user)) return fail('пароль неверный');
+    const other = db.admins().find((u) => u.id !== user.id);
+    if (user.role === 'admin' && !other) return fail('сначала назначь второго админа');
+    db.remove(user.id, (other || db.admins()[0])?.id);
+    auth.destroy(getCookie(req, 'sid'));
+    return redirect(res, '/register', { 'Set-Cookie': 'sid=; HttpOnly; Path=/; Max-Age=0' });
+  }
+
+  if (p === '/app/users' && req.method === 'GET') {
+    if (!user) return redirect(res, '/login');
+    if (user.role !== 'admin') return notFound(res);
+    return html(res, 200, pages.usersPage(user, db.all()));
+  }
+
+  if (p === '/api/users/role' && req.method === 'POST') {
+    if (user?.role !== 'admin') return redirect(res, '/login');
+    const { id = '', role = '' } = await readBody(req);
+    const target = db.findById(String(id));
+    const want = role === 'admin' ? 'admin' : 'user';
+    if (target && !(target.role === 'admin' && want === 'user' && db.admins().length < 2)) db.setRole(target, want);
+    return redirect(res, '/app/users');
+  }
+
+  if (p === '/api/users/password' && req.method === 'POST') {
+    if (user?.role !== 'admin') return redirect(res, '/login');
+    const { id = '', password = '' } = await readBody(req);
+    const target = db.findById(String(id));
+    if (target && String(password).length >= 4) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      db.setPassword(target, auth.hash(String(password), salt), salt);
+    }
+    return redirect(res, '/app/users');
+  }
+
+  if (p === '/api/users/delete' && req.method === 'POST') {
+    if (user?.role !== 'admin') return redirect(res, '/login');
+    const { id = '' } = await readBody(req);
+    const target = db.findById(String(id));
+    if (target && target.id !== user.id &&
+        !(target.role === 'admin' && db.admins().length < 2)) db.remove(target.id, user.id);
+    return redirect(res, '/app/users');
   }
 
   if (p === '/api/clients' && req.method === 'GET') {
