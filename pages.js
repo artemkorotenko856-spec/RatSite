@@ -201,15 +201,9 @@ function clientPage(user, c, tab) {
 <input id="keys" class="search" style="width:100%;margin-top:10px" placeholder="клик по экрану — мышь, правый клик — правый клик, фокус в это поле — клавиатура">`;
 
   const fm = `<div class="fm-path"><button class="btn" id="up">↑</button><input id="path" value="C:\\Users" placeholder="C:\\"><button class="btn" id="go">перейти</button></div>
-<div class="fm-bar">
-  <button class="btn" id="newdir">новая папка</button>
-  <label class="btn" for="file">выбрать файлы</label>
-  <input id="file" type="file" multiple hidden>
-  <button class="btn pri" id="send">загрузить</button>
-  <button class="btn" id="refresh">обновить</button>
-</div>
 <div id="list" class="fm-list">загрузка…</div>
-<div id="menu" class="ctx" hidden></div>`;
+<div id="menu" class="ctx" hidden></div>
+<input id="file" type="file" multiple hidden>`;
 
   const sh = `<div class="sh" id="out">готов</div>
 <div class="sh-in"><input id="cmd" placeholder="whoami"><button class="btn pri" id="run">выполнить</button></div>`;
@@ -351,6 +345,7 @@ ${tab === 'fm' ? `
 const pathIn = document.getElementById('path');
 const list = document.getElementById('list');
 const menu = document.getElementById('menu');
+const picker = document.getElementById('file');
 let cur = pathIn.value;
 let sel = null;
 
@@ -375,19 +370,48 @@ function openMenu(x, y, it) {
   };
   if (it) {
     if (it.dir) add('открыть', () => load(full(it.name)));
-    else add('скачать', () => { location.href = api('/file?path=' + encodeURIComponent(full(it.name))); });
+    else add('скачать файл', () => download(it));
     add('переименовать', () => rename(it));
     add('копировать путь', () => navigator.clipboard.writeText(full(it.name)).catch(() => {}));
     if (!it.dir) add('свойства', () => alert(it.name + '\\n' + kb(it.size) + '\\n' + new Date(it.mtime).toLocaleString()));
     add('удалить', () => del(it), true);
   } else {
-    add('новая папка', newDir);
+    add('создать', create);
+    add('загрузить файлы', () => picker.click());
     add('обновить', () => load(cur));
     add('вверх', () => load(join(cur, '..')));
   }
   menu.hidden = false;
   menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + 'px';
   menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + 'px';
+}
+
+async function download(it) {
+  const r = await fetch(api('/file?path=' + encodeURIComponent(full(it.name))));
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    return alert(j.error || 'не удалось скачать');
+  }
+  const blob = await r.blob();
+  const a = document.createElement('a');
+  const u = URL.createObjectURL(blob);
+  a.href = u;
+  a.download = it.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 5000);
+}
+
+async function create() {
+  const raw = prompt('создать: имя файла (123.txt) или папки (новая/)', '123.txt');
+  if (!raw) return;
+  const name = raw.replace(/[\\\\/]+$/, '');
+  if (!name) return;
+  const isDir = /[\\\\/]$/.test(raw) || !name.includes('.');
+  const j = isDir ? await cmd('mkdir', full(name)) : await cmd('touch', full(name));
+  if (!j.ok) alert(j.data || 'ошибка');
+  load(cur);
 }
 
 async function rename(it) {
@@ -401,14 +425,6 @@ async function rename(it) {
 async function del(it) {
   if (!confirm('удалить «' + it.name + '»?')) return;
   const j = await cmd('rm', full(it.name));
-  if (!j.ok) alert(j.data || 'ошибка');
-  load(cur);
-}
-
-async function newDir() {
-  const n = prompt('имя папки', 'новая папка');
-  if (!n) return;
-  const j = await cmd('mkdir', full(n));
   if (!j.ok) alert(j.data || 'ошибка');
   load(cur);
 }
@@ -433,7 +449,6 @@ async function load(p) {
   for (const it of j.items) {
     const row = document.createElement('div');
     row.className = 'fm-row';
-    row.dataset.dir = it.dir ? '1' : '0';
 
     const ico = document.createElement('span');
     ico.className = 'fm-ico';
@@ -460,7 +475,7 @@ async function load(p) {
     };
     row.ondblclick = () => {
       if (it.dir) load(full(it.name));
-      else location.href = api('/file?path=' + encodeURIComponent(full(it.name)));
+      else download(it);
     };
     row.oncontextmenu = (e) => {
       e.preventDefault();
@@ -481,20 +496,19 @@ list.oncontextmenu = (e) => {
 document.addEventListener('click', (e) => { if (!menu.contains(e.target)) closeMenu(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 
-document.getElementById('go').onclick = () => load(pathIn.value);
-document.getElementById('up').onclick = () => load(join(cur, '..'));
-document.getElementById('refresh').onclick = () => load(cur);
-document.getElementById('newdir').onclick = newDir;
-pathIn.onkeydown = (e) => { if (e.key === 'Enter') load(pathIn.value); };
-
-document.getElementById('send').onclick = async () => {
-  const files = document.getElementById('file').files;
-  if (!files.length) return alert('файлы не выбраны');
+picker.onchange = async () => {
+  const files = picker.files;
+  if (!files.length) return;
   for (const f of files) {
     await fetch(api('/file?path=' + encodeURIComponent(join(cur, f.name))), { method: 'POST', body: f });
   }
+  picker.value = '';
   load(cur);
 };
+
+document.getElementById('go').onclick = () => load(pathIn.value);
+document.getElementById('up').onclick = () => load(join(cur, '..'));
+pathIn.onkeydown = (e) => { if (e.key === 'Enter') load(pathIn.value); };
 
 load(cur);` : ''}
 </script></body></html>`;
