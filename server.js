@@ -92,6 +92,7 @@ function serveStatic(res, p) {
 const STATIC_EXT = new Set(Object.keys(TYPES));
 const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || '—';
 const safeName = (s) => String(s || '').replace(/[^\w.-]+/g, '_').slice(0, 40);
+const accentOf = (u) => (/^#[0-9a-f]{6}$/i.test(u?.accent || '') ? u.accent : '#9bff4d');
 
 function view(c) {
   return {
@@ -121,21 +122,12 @@ function waitOut(c, cid, ms = 25000) {
   });
 }
 
-// ---- mjpeg ----
-
 function writePart(res, buf) {
   try {
     res.write('--wr\r\nContent-Type: image/jpeg\r\nContent-Length: ' + buf.length + '\r\n\r\n');
     res.write(buf);
     res.write('\r\n');
   } catch {}
-}
-
-function pushFrame(c, buf) {
-  for (const s of c.subs) {
-    if (s.res.writableLength > 3 * 1024 * 1024) continue;
-    writePart(s.res, buf);
-  }
 }
 
 function goEnv() {
@@ -177,13 +169,15 @@ setInterval(() => {
   for (const c of CLIENTS.values()) {
     c.fps = c.frames || 0;
     c.frames = 0;
+    c.camFps = c.camFrames || 0;
+    c.camFrames = 0;
   }
 }, 1000).unref?.();
 
 setInterval(() => {
   const now = Date.now();
   for (const [id, c] of CLIENTS) {
-    if (now - c.last > 600000 && c.subs.size === 0) CLIENTS.delete(id);
+    if (now - c.last > 600000 && c.subs.size === 0 && c.camSubs.size === 0) CLIENTS.delete(id);
   }
 }, 60000).unref?.();
 
@@ -203,7 +197,12 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/agent/register') {
       const b = await readBody(req);
       const id = String(b.id || '').slice(0, 64) || crypto.randomBytes(8).toString('hex');
-      const c = CLIENTS.get(id) || { id, first: Date.now(), queue: [], out: new Map(), stream: false, scale: 2, subs: new Set(), frames: 0, fps: 0 };
+      const c = CLIENTS.get(id) || {
+        id, first: Date.now(), queue: [], out: new Map(), stream: false, scale: 2,
+        subs: new Set(), frames: 0, fps: 0,
+        camSubs: new Set(), camFrames: 0, camFps: 0, camFrame: null,
+        audioChunks: [], audioSeq: 0, audioWaiters: new Set()
+      };
       Object.assign(c, {
         host: String(b.host || '?').slice(0, 64),
         os: String(b.os || '?').slice(0, 64),
@@ -243,7 +242,39 @@ const server = http.createServer(async (req, res) => {
         c.frame = buf;
         c.frameAt = Date.now();
         c.frames = (c.frames || 0) + 1;
-        pushFrame(c, buf);
+        for (const s of c.subs) {
+          if (s.res.writableLength > 3 * 1024 * 1024) continue;
+          writePart(s.res, buf);
+        }
+      }
+      return json(res, 200, { ok: true });
+    }
+
+    if (p === '/api/agent/camframe') {
+      const c = CLIENTS.get(String(req.headers['x-id'] || ''));
+      if (!c) return json(res, 404, {});
+      const buf = await readRaw(req);
+      if (buf.length > 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
+        c.camFrame = buf;
+        c.camFrames = (c.camFrames || 0) + 1;
+        for (const s of c.camSubs) {
+          if (s.res.writableLength > 2 * 1024 * 1024) continue;
+          writePart(s.res, buf);
+        }
+      }
+      return json(res, 200, { ok: true });
+    }
+
+    if (p === '/api/agent/audio') {
+      const c = CLIENTS.get(String(req.headers['x-id'] || ''));
+      if (!c) return json(res, 404, {});
+      const buf = await readRaw(req);
+      if (buf.length) {
+        c.audioSeq++;
+        c.audioChunks.push({ seq: c.audioSeq, b64: buf.toString('base64') });
+        while (c.audioChunks.length > 80) c.audioChunks.shift();
+        for (const w of c.audioWaiters) w();
+        c.audioWaiters.clear();
       }
       return json(res, 200, { ok: true });
     }
@@ -285,9 +316,20 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/activate' && req.method === 'POST') {
     if (!user) return redirect(res, '/login');
     const { key = '' } = await readBody(req);
-    if (String(key).trim() !== KEY) return html(res, 400, pages.settingsPage(user, 'ключ не подошёл', ''));
+    if (String(key).trim() !== KEY) return html(res, 400, pages.settingsPage(user, accentOf(user), 'ключ не подошёл', ''));
     db.activate(user);
     return redirect(res, '/app');
+  }
+
+  if (p === '/api/accent' && req.method === 'POST') {
+    if (!user) return redirect(res, '/login');
+    const { color = '' } = await readBody(req);
+    const c = String(color).trim();
+    if (!/^#[0-9a-f]{6}$/i.test(c)) {
+      return html(res, 400, pages.settingsPage(user, accentOf(user), 'нужен цвет вида #9bff4d', ''));
+    }
+    db.setAccent(user, c.toLowerCase());
+    return html(res, 200, pages.settingsPage(user, c.toLowerCase(), '', 'цвет сохранён'));
   }
 
   if (p === '/api/clients' && req.method === 'GET') {
@@ -318,27 +360,23 @@ const server = http.createServer(async (req, res) => {
       if (!c) return json(res, 404, { error: 'клиент не найден' });
       const b = await readBody(req);
       c.stream = !!b.on;
-      c.scale = Number(b.scale) === 1 ? 1 : 2;
+      c.scale = 2;
       if (!c.stream) c.frame = null;
       return json(res, 200, { ok: true, stream: c.stream });
     }
 
     if (action === 'mjpeg' && req.method === 'GET') {
       if (!c) { res.writeHead(404); return res.end(); }
-      c.scale = Number(url.searchParams.get('scale')) === 1 ? 1 : 2;
       c.stream = true;
-
       res.writeHead(200, {
         'Content-Type': 'multipart/x-mixed-replace; boundary=wr',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
         Pragma: 'no-cache',
         'X-Accel-Buffering': 'no'
       });
-
       const sub = { res };
       c.subs.add(sub);
       if (c.frame) writePart(res, c.frame);
-
       res.on('close', () => {
         c.subs.delete(sub);
         if (c.subs.size === 0) { c.stream = false; c.frame = null; }
@@ -346,20 +384,48 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (action === 'stats' && req.method === 'GET') {
-      if (!c) return json(res, 404, { error: 'нет' });
-      return json(res, 200, { fps: c.fps || 0, age: Date.now() - (c.frameAt || 0), stream: !!c.stream });
+    if (action === 'cam' && req.method === 'GET') {
+      if (!c) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, {
+        'Content-Type': 'multipart/x-mixed-replace; boundary=wr',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        Pragma: 'no-cache',
+        'X-Accel-Buffering': 'no'
+      });
+      const sub = { res };
+      c.camSubs.add(sub);
+      if (c.camFrame) writePart(res, c.camFrame);
+      res.on('close', () => {
+        c.camSubs.delete(sub);
+        if (c.camSubs.size === 0) { c.camFrame = null; queue(c.id, 'cam', '', 'stop'); }
+      });
+      return;
     }
 
-    if (action === 'frame' && req.method === 'GET') {
-      if (!c || !c.frame) { res.writeHead(204); return res.end(); }
-      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
-      return res.end(c.frame);
+    if (action === 'audio' && req.method === 'GET') {
+      if (!c) return json(res, 404, {});
+      const since = Number(url.searchParams.get('since')) || 0;
+      const collect = () => c.audioChunks.filter((x) => x.seq > since).slice(0, 40).map((x) => x.b64);
+      let chunks = collect();
+      if (!chunks.length) {
+        await new Promise((resolve) => {
+          const t = setTimeout(() => { c.audioWaiters.delete(resolve); resolve(); }, 2500);
+          c.audioWaiters.add(() => { clearTimeout(t); resolve(); });
+        });
+        chunks = collect();
+      }
+      return json(res, 200, { seq: c.audioSeq, chunks });
+    }
+
+    if (action === 'stats' && req.method === 'GET') {
+      if (!c) return json(res, 404, { error: 'нет' });
+      return json(res, 200, { fps: c.fps || 0, camFps: c.camFps || 0, stream: !!c.stream });
     }
 
     if (action === 'kill' && req.method === 'POST') {
       if (!c) return json(res, 404, { error: 'нет' });
       for (const s of c.subs) { try { s.res.end(); } catch {} }
+      for (const s of c.camSubs) { try { s.res.end(); } catch {} }
       CLIENTS.delete(c.id);
       return json(res, 200, { ok: true });
     }
@@ -473,7 +539,7 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/app/settings' && req.method === 'GET') {
     if (!user) return redirect(res, '/login');
-    return html(res, 200, pages.settingsPage(user, '', ''));
+    return html(res, 200, pages.settingsPage(user, accentOf(user), '', ''));
   }
 
   if (p.startsWith('/app/client/') && req.method === 'GET') {
@@ -482,7 +548,7 @@ const server = http.createServer(async (req, res) => {
     const c = CLIENTS.get(id);
     if (!c) return notFound(res);
     const rawTab = url.searchParams.get('tab');
-    const tab = ['rd', 'fm', 'sh'].includes(rawTab) ? rawTab : 'rd';
+    const tab = ['rd', 'fm', 'sh', 'cam', 'mic'].includes(rawTab) ? rawTab : 'rd';
     return html(res, 200, pages.clientPage(user, view(c), tab));
   }
 
