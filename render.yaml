@@ -3,7 +3,7 @@ services:
     name: webrat-panel
     runtime: node
     plan: free
-    buildCommand: npm install
+    buildCommand: npm install && bash setup-go.sh
     startCommand: node server.js
     healthCheckPath: /healthz
     envVars:
