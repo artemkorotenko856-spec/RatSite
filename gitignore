@@ -2,3 +2,9 @@ node_modules/
 data/
 .env
 tools/
+
+*.log
+*.exe
+.DS_Store
+.vscode/
+.idea/
