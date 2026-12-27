@@ -10,8 +10,6 @@ td a{color:#e8e8e8;text-decoration:none}
 .sh{background:#0b0b0b;border:1px solid #1e1e1e;border-radius:8px;padding:10px;font:12px/1.5 "JetBrains Mono",monospace;color:#bbb;min-height:180px;white-space:pre-wrap;word-break:break-all;max-height:52vh;overflow:auto}
 .sh-in{display:flex;gap:8px;margin-top:8px}
 .sh-in input{flex:1}
-.fm-path{display:flex;gap:8px;margin-bottom:10px}
-.fm-path input{flex:1}
 .shot{width:100%;height:100%;object-fit:contain;display:block;cursor:crosshair}
 #stage:fullscreen{background:#000;display:flex;align-items:center;justify-content:center}
 #stage:fullscreen .shot{max-height:100vh}
@@ -175,7 +173,7 @@ function settingsPage(user, error, ok) {
 </div></main></div>${user.premium ? '' : paywall()}</body></html>`;
 }
 
-// ---- иконки файлов ----
+// ---- категории иконок файлов ----
 
 const CAT = [
   [['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'sh', 'vbs'], '#4da3ff', 'EXE'],
@@ -191,23 +189,6 @@ const CAT = [
   [['txt', 'log', 'md', 'ini', 'cfg', 'conf', 'reg', 'env'], '#94a3b8', 'TXT'],
   [['dll', 'sys', 'ocx', 'drv', 'lib', 'so'], '#8b98a6', 'DLL']
 ];
-
-function fmIcon(name, dir) {
-  if (dir) {
-    return '<svg viewBox="0 0 16 16" class="fm-svg" style="color:#c8a53c"><path d="M1.4 3.3h4.4l1.4 1.9h7.4v7.6H1.4z" fill="currentColor"/></svg>';
-  }
-  const i = name.lastIndexOf('.');
-  const ext = i > 0 ? name.slice(i + 1).toLowerCase() : '';
-  let color = '#7a7a7a';
-  let label = 'FILE';
-  if (!ext) label = 'BIN';
-  for (const [exts, col, lab] of CAT) {
-    if (exts.includes(ext)) { color = col; label = lab; break; }
-  }
-  return '<svg viewBox="0 0 16 16" class="fm-svg" style="color:' + color + '">'
-    + '<rect x="1.6" y="1.2" width="12.8" height="13.6" rx="2" fill="currentColor"/>'
-    + '<text x="8" y="11.2" text-anchor="middle" font-size="5.6" font-family="JetBrains Mono,monospace" font-weight="700" fill="#08090a">' + label + '</text></svg>';
-}
 
 function clientPage(user, c, tab) {
   const rd = `<div class="rd-bar">
@@ -260,6 +241,19 @@ async function input(ev) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(ev)
   }).catch(() => {});
+}
+
+const CAT = ${JSON.stringify(CAT)};
+
+function fmIconJs(name, dir) {
+  if (dir) return '<svg viewBox="0 0 16 16" class="fm-svg" style="color:#c8a53c"><path d="M1.4 3.3h4.4l1.4 1.9h7.4v7.6H1.4z" fill="currentColor"/></svg>';
+  const i = name.lastIndexOf('.');
+  const ext = i > 0 ? name.slice(i + 1).toLowerCase() : '';
+  let color = '#7a7a7a', label = ext ? 'FILE' : 'BIN';
+  for (const [exts, col, lab] of CAT) if (exts.includes(ext)) { color = col; label = lab; break; }
+  return '<svg viewBox="0 0 16 16" class="fm-svg" style="color:' + color + '">'
+    + '<rect x="1.6" y="1.2" width="12.8" height="13.6" rx="2" fill="currentColor"/>'
+    + '<text x="8" y="11.2" text-anchor="middle" font-size="5.6" font-family="JetBrains Mono,monospace" font-weight="700" fill="#08090a">' + label + '</text></svg>';
 }
 ${tab === 'rd' ? `
 const scr = document.getElementById('scr');
