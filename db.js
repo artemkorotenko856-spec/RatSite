@@ -4,24 +4,45 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const auth = require('./auth');
 
-const DIR = path.join(__dirname, 'data');
+const DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const FILE = path.join(DIR, 'users.json');
+const OWNERS = path.join(DIR, 'owners.json');
 
 const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
 
-function load() {
+function loadJson(file, fallback) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch { return []; }
+    const p = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (Array.isArray(fallback)) return Array.isArray(p) ? p : fallback;
+    return p && typeof p === 'object' && !Array.isArray(p) ? p : fallback;
+  } catch { return fallback; }
 }
 
-let users = load();
+let users = loadJson(FILE, []);
+let aliases = loadJson(OWNERS, {});
 
 function save() {
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(FILE, JSON.stringify(users, null, 2));
+}
+
+function saveAliases() {
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(OWNERS, JSON.stringify(aliases, null, 2));
+}
+
+function resolveOwner(id) {
+  let cur = String(id || '');
+  const seen = new Set();
+  while (aliases[cur] && !seen.has(cur)) { seen.add(cur); cur = aliases[cur]; }
+  return cur;
+}
+
+function aliasOwner(from, to) {
+  if (!from || !to || from === to) return;
+  aliases[from] = to;
+  saveAliases();
 }
 
 function findByLogin(login) {
@@ -31,6 +52,14 @@ function findByLogin(login) {
 
 function findById(id) {
   return users.find((u) => u.id === id) || null;
+}
+
+function all() {
+  return users.map(({ id, login, role, premium, createdAt }) => ({ id, login, role, premium, createdAt }));
+}
+
+function admins() {
+  return users.filter((u) => u.role === 'admin');
 }
 
 function create(login, hash, salt, extra = {}) {
@@ -47,40 +76,42 @@ function create(login, hash, salt, extra = {}) {
   return user;
 }
 
-function activate(user) {
-  user.premium = true;
+function activate(user) { user.premium = true; save(); }
+function setAccent(user, color) { user.accent = color; save(); }
+function setSnow(user, on) { user.snow = !!on; save(); }
+
+function setPassword(user, hash, salt) {
+  user.hash = hash;
+  user.salt = salt;
   save();
 }
 
-function setAccent(user, color) {
-  user.accent = color;
+function setRole(user, role) {
+  user.role = role === 'admin' ? 'admin' : 'user';
+  if (user.role === 'admin') user.premium = true;
   save();
 }
 
-function setSnow(user, on) {
-  user.snow = !!on;
+function remove(id, receiverId) {
+  const i = users.findIndex((u) => u.id === id);
+  if (i < 0) return null;
+  const [gone] = users.splice(i, 1);
+  if (receiverId) aliasOwner(gone.id, receiverId);
   save();
+  return gone;
 }
 
 function seedAdmin() {
+  if (users.length) return null;
   const salt = crypto.randomBytes(16).toString('hex');
-  const hash = auth.hash(ADMIN_PASSWORD, salt);
-  const existing = findByLogin(ADMIN_LOGIN);
-
-  if (existing) {
-    existing.hash = hash;
-    existing.salt = salt;
-    existing.premium = true;
-    existing.role = 'admin';
-    save();
-    return existing;
-  }
-
-  const admin = create(ADMIN_LOGIN, hash, salt, { premium: true, role: 'admin' });
+  const admin = create(ADMIN_LOGIN, auth.hash(ADMIN_PASSWORD, salt), salt, { premium: true, role: 'admin' });
   console.log(`seeded admin account: ${ADMIN_LOGIN}`);
   return admin;
 }
 
 seedAdmin();
 
-module.exports = { findByLogin, findById, create, activate, setAccent, setSnow };
+module.exports = {
+  findByLogin, findById, all, admins, create, activate, setAccent, setSnow,
+  setPassword, setRole, remove, resolveOwner, aliasOwner
+};
