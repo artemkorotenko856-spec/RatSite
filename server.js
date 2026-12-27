@@ -180,6 +180,13 @@ setInterval(() => {
   }
 }, 1000).unref?.();
 
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, c] of CLIENTS) {
+    if (now - c.last > 600000 && c.subs.size === 0) CLIENTS.delete(id);
+  }
+}, 60000).unref?.();
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = url.pathname;
