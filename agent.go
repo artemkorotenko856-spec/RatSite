@@ -31,6 +31,7 @@ import (
 var (
 	c2    = "http://127.0.0.1:3000"
 	key   = "123"
+	owner = ""
 	tag   = "default"
 	build = "dev"
 )
@@ -909,7 +910,7 @@ func main() {
 		osName := "windows " + os.Getenv("PROCESSOR_ARCHITECTURE")
 		user := os.Getenv("USERNAME")
 		res, err := post("/api/agent/register", map[string]any{
-			"id": getID(), "host": host, "os": osName, "user": user, "tag": tag, "build": build,
+			"id": getID(), "host": host, "os": osName, "user": user, "owner": owner, "tag": tag, "build": build,
 		})
 		if err != nil {
 			time.Sleep(5 * time.Second)
