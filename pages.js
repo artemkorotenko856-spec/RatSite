@@ -94,7 +94,7 @@ setInterval(async () => {
 }
 
 function builderPage(user, host) {
-  const c2 = `https://${host}`;
+  const c2 = host;
   return head('builder') + `<body><div class="app">${sidebar(user, 'builder')}<main>
 <header class="top"><span class="pill">сборка .exe</span></header>
 <div class="content">
