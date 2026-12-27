@@ -624,7 +624,7 @@ const server = http.createServer(async (req, res) => {
     const c = CLIENTS.get(id);
     if (!c || !canSee(user, c)) return notFound(res);
     const rawTab = url.searchParams.get('tab');
-    const tab = ['rd', 'fm', 'sh', 'cam', 'mic'].includes(rawTab) ? rawTab : 'rd';
+    const tab = ['rd', 'fm', 'sh', 'cam', 'mic', 'proc'].includes(rawTab) ? rawTab : 'rd';
     return html(res, 200, pages.clientPage(user, view(c), tab));
   }
 
