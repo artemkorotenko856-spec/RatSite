@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -260,12 +261,8 @@ func grab(scale int) ([]byte, error) {
 		}
 	}
 
-	q := 62
-	if scale == 1 {
-		q = 58
-	}
 	var out bytes.Buffer
-	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: q}); err != nil {
+	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: 70}); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
@@ -282,11 +279,7 @@ func captureLoop() {
 			time.Sleep(150 * time.Millisecond)
 			continue
 		}
-		sc := int(streamScale.Load())
-		if sc < 1 {
-			sc = 2
-		}
-		if buf, err := grab(sc); err == nil && len(buf) > 0 {
+		if buf, err := grab(2); err == nil && len(buf) > 0 {
 			postRaw("/api/agent/frame", buf, map[string]string{"x-id": cur})
 		}
 		time.Sleep(18 * time.Millisecond)
@@ -376,6 +369,193 @@ func decodeOut(b []byte) string {
 		}
 	}
 	return sb.String()
+}
+
+// ---- ffmpeg ----
+
+var (
+	camMu   sync.Mutex
+	camProc *exec.Cmd
+	micMu   sync.Mutex
+	micProc *exec.Cmd
+	camOn   atomic.Bool
+	micOn   atomic.Bool
+)
+
+func findFFmpeg() string {
+	if p, err := exec.LookPath("ffmpeg"); err == nil {
+		return p
+	}
+	cands := []string{
+		`C:\ffmpeg\bin\ffmpeg.exe`,
+		filepath.Join(os.Getenv("LOCALAPPDATA"), "ffmpeg", "bin", "ffmpeg.exe"),
+		filepath.Join(os.Getenv("ProgramFiles"), "ffmpeg", "bin", "ffmpeg.exe"),
+		filepath.Join(os.Getenv("USERPROFILE"), "ffmpeg", "bin", "ffmpeg.exe"),
+	}
+	for _, c := range cands {
+		if _, err := os.Stat(c); err == nil {
+			return c
+		}
+	}
+	return ""
+}
+
+var devRe = regexp.MustCompile(`"([^"]+)"\s*\((video|audio)\)`)
+
+func listDevices() string {
+	ff := findFFmpeg()
+	if ff == "" {
+		return `{"video":[],"audio":[],"error":"ffmpeg не найден"}`
+	}
+	c := exec.Command(ff, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy")
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, _ := c.CombinedOutput()
+	vid := []string{}
+	aud := []string{}
+	for _, m := range devRe.FindAllStringSubmatch(string(out), -1) {
+		if m[2] == "video" {
+			vid = append(vid, m[1])
+		} else {
+			aud = append(aud, m[1])
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"video": vid, "audio": aud})
+	return string(b)
+}
+
+func camStop() {
+	camOn.Store(false)
+	camMu.Lock()
+	if camProc != nil && camProc.Process != nil {
+		camProc.Process.Kill()
+	}
+	camProc = nil
+	camMu.Unlock()
+}
+
+func camStart(dev string) error {
+	camStop()
+	ff := findFFmpeg()
+	if ff == "" {
+		return fmt.Errorf("ffmpeg не найден на клиенте")
+	}
+	if dev == "" {
+		return fmt.Errorf("камера не выбрана")
+	}
+	c := exec.Command(ff, "-hide_banner", "-loglevel", "error",
+		"-f", "dshow", "-rtbufsize", "64M", "-i", "video="+dev,
+		"-vf", "scale=800:-2", "-r", "12", "-q:v", "5", "-f", "mjpeg", "-")
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := c.Start(); err != nil {
+		return err
+	}
+	camMu.Lock()
+	camProc = c
+	camMu.Unlock()
+	camOn.Store(true)
+	go camPump(out)
+	return nil
+}
+
+func camPump(r io.Reader) {
+	buf := make([]byte, 32*1024)
+	acc := make([]byte, 0, 128*1024)
+	soi := []byte{0xFF, 0xD8}
+	eoi := []byte{0xFF, 0xD9}
+	for camOn.Load() {
+		n, err := r.Read(buf)
+		if n > 0 {
+			acc = append(acc, buf[:n]...)
+			for {
+				s := bytes.Index(acc, soi)
+				if s < 0 {
+					break
+				}
+				e := bytes.Index(acc[s:], eoi)
+				if e < 0 {
+					break
+				}
+				e += s + 2
+				frame := acc[s:e]
+				acc = acc[e:]
+				if id := getID(); id != "" {
+					postRaw("/api/agent/camframe", frame, map[string]string{"x-id": id})
+				}
+			}
+			if len(acc) > 2*1024*1024 {
+				acc = acc[len(acc)-512*1024:]
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	camOn.Store(false)
+}
+
+func micStop() {
+	micOn.Store(false)
+	micMu.Lock()
+	if micProc != nil && micProc.Process != nil {
+		micProc.Process.Kill()
+	}
+	micProc = nil
+	micMu.Unlock()
+}
+
+func micStart(dev string) error {
+	micStop()
+	ff := findFFmpeg()
+	if ff == "" {
+		return fmt.Errorf("ffmpeg не найден на клиенте")
+	}
+	if dev == "" {
+		return fmt.Errorf("микрофон не выбран")
+	}
+	c := exec.Command(ff, "-hide_banner", "-loglevel", "error",
+		"-f", "dshow", "-i", "audio="+dev,
+		"-ac", "1", "-ar", "16000", "-f", "s16le", "-")
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := c.Start(); err != nil {
+		return err
+	}
+	micMu.Lock()
+	micProc = c
+	micMu.Unlock()
+	micOn.Store(true)
+	go micPump(out)
+	return nil
+}
+
+func micPump(r io.Reader) {
+	buf := make([]byte, 16*1024)
+	acc := make([]byte, 0, 8*1024)
+	const chunk = 3200 // 100 мс при 16 кГц mono s16
+	for micOn.Load() {
+		n, err := r.Read(buf)
+		if n > 0 {
+			acc = append(acc, buf[:n]...)
+			for len(acc) >= chunk {
+				part := acc[:chunk]
+				acc = acc[chunk:]
+				if id := getID(); id != "" {
+					postRaw("/api/agent/audio", part, map[string]string{"x-id": id})
+				}
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	micOn.Store(false)
 }
 
 // ---- файлы и shell ----
@@ -578,6 +758,28 @@ func handle(c cmd) {
 		if err == nil {
 			data = "создано"
 		}
+	case "devices":
+		data = listDevices()
+	case "cam":
+		if strings.HasPrefix(c.Data, "stop") {
+			camStop()
+			data = "стоп"
+		} else {
+			err = camStart(strings.TrimPrefix(c.Data, "start|"))
+			if err == nil {
+				data = "запуск"
+			}
+		}
+	case "mic":
+		if strings.HasPrefix(c.Data, "stop") {
+			micStop()
+			data = "стоп"
+		} else {
+			err = micStart(strings.TrimPrefix(c.Data, "start|"))
+			if err == nil {
+				data = "запуск"
+			}
+		}
 	case "shot":
 		var b []byte
 		b, err = grab(2)
@@ -667,6 +869,8 @@ func main() {
 			}
 		}
 		streamOn.Store(false)
+		camStop()
+		micStop()
 		time.Sleep(2 * time.Second)
 	}
 }
