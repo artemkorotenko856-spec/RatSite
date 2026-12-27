@@ -590,7 +590,8 @@ func micStart(dev string) error {
 		return err
 	}
 	c := exec.Command(ff, "-hide_banner", "-loglevel", "error",
-		"-f", "dshow", "-i", "audio="+dev,
+		"-f", "dshow", "-rtbufsize", "64M", "-i", "audio="+dev,
+		"-af", "aresample=async=1:min_hard_comp=0.02",
 		"-ac", "1", "-ar", "16000", "-f", "s16le", "-")
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	out, err := c.StdoutPipe()
@@ -609,9 +610,9 @@ func micStart(dev string) error {
 }
 
 func micPump(r io.Reader) {
-	buf := make([]byte, 16*1024)
-	acc := make([]byte, 0, 8*1024)
-	const chunk = 3200
+	buf := make([]byte, 32*1024)
+	acc := make([]byte, 0, 32*1024)
+	const chunk = 6400 // 200 мс при 16 кГц mono s16
 	for micOn.Load() {
 		n, err := r.Read(buf)
 		if n > 0 {
