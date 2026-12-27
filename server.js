@@ -3,14 +3,22 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const db = require('./lib/db');
-const auth = require('./lib/auth');
-const pages = require('./lib/pages');
+const db = require('./db');
+const auth = require('./auth');
+const pages = require('./pages');
 
 const PORT = Number(process.env.PORT) || 3000;
 const KEY = process.env.ACTIVATION_KEY || '123';
-const ROOT = path.join(__dirname, 'public');
-const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.ico': 'image/x-icon' };
+const ROOT = __dirname;
+const TYPES = {
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json; charset=utf-8'
+};
 
 const CLIENTS = [];
 const DEMO = { id: 'demo', host: 'DEMO-PC', os: 'win 11 x64', ip: '127.0.0.1', geo: '— —', status: 'off' };
@@ -66,13 +74,16 @@ function serveStatic(res, p) {
   });
 }
 
+const STATIC_EXT = new Set(Object.keys(TYPES));
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = url.pathname;
   const user = currentUser(req);
 
   if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
-  if (p === '/style.css' || p === '/favicon.ico') return serveStatic(res, p);
+
+  if (req.method === 'GET' && STATIC_EXT.has(path.extname(p))) return serveStatic(res, p);
 
   if (p === '/' && req.method === 'GET') return redirect(res, user ? '/app' : '/login');
 
