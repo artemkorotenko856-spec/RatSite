@@ -38,6 +38,7 @@ function create(login, hash, salt, extra = {}) {
     id: crypto.randomBytes(8).toString('hex'),
     login, hash, salt,
     premium: false, role: 'user',
+    accent: '#9bff4d',
     createdAt: Date.now(),
     ...extra
   };
@@ -48,6 +49,11 @@ function create(login, hash, salt, extra = {}) {
 
 function activate(user) {
   user.premium = true;
+  save();
+}
+
+function setAccent(user, color) {
+  user.accent = color;
   save();
 }
 
@@ -72,4 +78,4 @@ function seedAdmin() {
 
 seedAdmin();
 
-module.exports = { findByLogin, findById, create, activate };
+module.exports = { findByLogin, findById, create, activate, setAccent };
