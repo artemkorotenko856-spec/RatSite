@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const DIR = path.join(__dirname, '..', 'data');
+const DIR = path.join(__dirname, 'data');
 const FILE = path.join(DIR, 'users.json');
 
 function load() {
