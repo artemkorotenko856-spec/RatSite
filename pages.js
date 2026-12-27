@@ -15,6 +15,16 @@ td a{color:#e8e8e8;text-decoration:none}
 .shot{width:100%;height:100%;object-fit:contain;display:block;cursor:crosshair}
 #stage:fullscreen{background:#000;display:flex;align-items:center;justify-content:center}
 #stage:fullscreen .shot{max-height:100vh}
+.pr-bar{display:flex;gap:8px;margin-bottom:10px;align-items:center}
+.pr-bar .search{flex:1}
+.pr-list{border:1px solid #1e1e1e;border-radius:8px;overflow:auto;max-height:62vh}
+.pr-row{display:flex;gap:10px;align-items:center;padding:5px 8px;font:12px/1.5 ui-monospace,monospace;color:#bbb;border-bottom:1px solid #121212;cursor:default;white-space:nowrap}
+.pr-row:hover{background:#141414}
+.pr-row.sel{background:#191919}
+.pr-pid{color:#6f6f6f;min-width:54px;text-align:right}
+.pr-name{color:#e8e8e8;min-width:160px}
+.pr-path{color:#6f6f6f;overflow:hidden;text-overflow:ellipsis}
+.pr-row.own .pr-name{color:var(--acc)}
 `;
 
 const SNOW = `<script>
@@ -131,6 +141,7 @@ ${item('rd', 'экран', href)}
 ${item('cam', 'камера', href + '?tab=cam')}
 ${item('mic', 'микрофон', href + '?tab=mic')}
 ${item('fm', 'файлы', href + '?tab=fm')}
+${item('proc', 'процессы', href + '?tab=proc')}
 ${item('sh', 'shell', href + '?tab=sh')}
 </nav><div class="side-foot">${esc(user.login)}<br>${esc(c.ip)}</div></aside>`;
 }
@@ -343,10 +354,15 @@ function clientPage(user, c, tab) {
 <div id="menu" class="ctx" hidden></div>
 <input id="file" type="file" multiple hidden>`;
 
+  const proc = `<div class="pr-bar"><input id="pq" class="search" placeholder="фильтр по имени или pid">
+<button class="btn" id="prf">обновить</button><span class="pill" id="prc">0</span></div>
+<div id="plist" class="pr-list">загрузка…</div>
+<div id="pmenu" class="ctx" hidden></div>`;
+
   const sh = `<div class="sh" id="out">готов</div>
 <div class="sh-in"><input id="cmd" placeholder="whoami"><button class="btn pri" id="run">выполнить</button></div>`;
 
-  const body = tab === 'fm' ? fm : tab === 'sh' ? sh : tab === 'cam' ? cam : tab === 'mic' ? mic : rd;
+  const body = tab === 'fm' ? fm : tab === 'sh' ? sh : tab === 'cam' ? cam : tab === 'mic' ? mic : tab === 'proc' ? proc : rd;
 
   return head(c.host, user.accent, user.snow !== false) + `<body><div class="app">${clientSidebar(user, c, tab)}<main>
 <header class="top">
@@ -639,6 +655,98 @@ async function mset(on) {
 
 mplay.onclick = () => mset(!mlive);
 mfill();` : ''}
+${tab === 'proc' ? `
+const plist = document.getElementById('plist');
+const pmenu = document.getElementById('pmenu');
+const pq = document.getElementById('pq');
+const prc = document.getElementById('prc');
+let procs = [], psel = null;
+
+function pclose() { pmenu.hidden = true; }
+
+function pmenuOpen(x, y, p) {
+  pmenu.innerHTML = '';
+  const add = (label, fn, dg) => {
+    const b = document.createElement('button');
+    b.className = 'ctx-i' + (dg ? ' dg' : '');
+    b.textContent = label;
+    b.onclick = (e) => { e.stopPropagation(); pclose(); fn(); };
+    pmenu.appendChild(b);
+  };
+  if (p.path) add('открыть расположение', () => reveal(p));
+  add('закрыть процесс', () => pkill(p), true);
+  add('копировать pid', () => navigator.clipboard.writeText(String(p.pid)).catch(() => {}));
+  add('копировать путь', () => navigator.clipboard.writeText(p.path || '').catch(() => {}));
+  pmenu.hidden = false;
+  pmenu.style.left = Math.min(x, innerWidth - pmenu.offsetWidth - 8) + 'px';
+  pmenu.style.top = Math.min(y, innerHeight - pmenu.offsetHeight - 8) + 'px';
+}
+
+function reveal(p) {
+  const dir = p.path.replace(/[\\\\/][^\\\\/]*$/, '');
+  const name = p.path.slice(p.path.lastIndexOf('\\\\') + 1);
+  location.href = '/app/client/' + encodeURIComponent(ID) + '?tab=fm&path=' + encodeURIComponent(dir) + '&sel=' + encodeURIComponent(name);
+}
+
+async function pkill(p) {
+  if (!confirm('Закрыть ' + p.name + ' (pid ' + p.pid + ')?')) return;
+  const j = await cmd('kill', String(p.pid));
+  if (!j.ok) alert(j.data || 'не удалось');
+  pload();
+}
+
+function draw() {
+  const q = pq.value.trim().toLowerCase();
+  const shown = procs.filter((p) => !q || p.name.toLowerCase().includes(q) || String(p.pid).includes(q));
+  prc.textContent = shown.length;
+  plist.innerHTML = '';
+  if (!shown.length) { plist.textContent = procs.length ? 'ничего не найдено' : 'список пуст'; return; }
+  for (const p of shown) {
+    const row = document.createElement('div');
+    row.className = 'pr-row' + (p.own ? ' own' : '');
+    const pid = document.createElement('span');
+    pid.className = 'pr-pid';
+    pid.textContent = p.pid;
+    const nm = document.createElement('span');
+    nm.className = 'pr-name';
+    nm.textContent = p.name + (p.own ? ' (агент)' : '');
+    const pt = document.createElement('span');
+    pt.className = 'pr-path';
+    pt.textContent = p.path || '—';
+    pt.title = p.path || '';
+    row.append(pid, nm, pt);
+    row.onclick = () => {
+      if (psel) psel.classList.remove('sel');
+      psel = row;
+      row.classList.add('sel');
+    };
+    row.ondblclick = () => { if (p.path) reveal(p); };
+    row.oncontextmenu = (e) => {
+      e.preventDefault();
+      row.click();
+      pmenuOpen(e.clientX, e.clientY, p);
+    };
+    plist.appendChild(row);
+  }
+}
+
+async function pload() {
+  plist.textContent = 'загрузка…';
+  const j = await cmd('ps', '');
+  let list = [];
+  try { list = JSON.parse(j.data); } catch {
+    plist.textContent = j.data || 'не удалось получить список';
+    return;
+  }
+  procs = list;
+  draw();
+}
+
+document.addEventListener('click', (e) => { if (!pmenu.contains(e.target)) pclose(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') pclose(); });
+pq.oninput = draw;
+document.getElementById('prf').onclick = pload;
+pload();` : ''}
 ${tab === 'sh' ? `
 const shOut = document.getElementById('out');
 const shInput = document.getElementById('cmd');
@@ -660,7 +768,9 @@ const pathIn = document.getElementById('path');
 const list = document.getElementById('list');
 const menu = document.getElementById('menu');
 const picker = document.getElementById('file');
-let cur = pathIn.value;
+const qs = new URLSearchParams(location.search);
+let cur = qs.get('path') || pathIn.value;
+const wantSel = qs.get('sel') || '';
 let sel = null;
 
 const trimSlash = (s) => s.replace(/[\\\\/]+$/, '');
@@ -832,7 +942,12 @@ document.getElementById('go').onclick = () => load(pathIn.value);
 document.getElementById('up').onclick = () => load(join(cur, '..'));
 pathIn.onkeydown = (e) => { if (e.key === 'Enter') load(pathIn.value); };
 
-load(cur);` : ''}
+load(cur).then(() => {
+  if (!wantSel) return;
+  const row = [...list.querySelectorAll('.fm-row')]
+    .find((r) => r.querySelector('.fm-name')?.textContent === wantSel);
+  if (row) { row.click(); row.scrollIntoView({ block: 'center' }); }
+});` : ''}
 </script></body></html>`;
 }
 
