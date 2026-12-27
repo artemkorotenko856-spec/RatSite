@@ -166,6 +166,15 @@ var (
 	procGetDIBits              = gdi32.NewProc("GetDIBits")
 	procDeleteObject           = gdi32.NewProc("DeleteObject")
 	procDeleteDC               = gdi32.NewProc("DeleteDC")
+
+	procCreateToolhelp32Snapshot   = kernel32.NewProc("CreateToolhelp32Snapshot")
+	procProcess32FirstW            = kernel32.NewProc("Process32FirstW")
+	procProcess32NextW             = kernel32.NewProc("Process32NextW")
+	procOpenProcess                = kernel32.NewProc("OpenProcess")
+	procCloseHandle                = kernel32.NewProc("CloseHandle")
+	procQueryFullProcessImageNameW = kernel32.NewProc("QueryFullProcessImageNameW")
+	procTerminateProcess           = kernel32.NewProc("TerminateProcess")
+	procGetCurrentProcessID        = kernel32.NewProc("GetCurrentProcessId")
 )
 
 type bmiHeader struct {
@@ -342,6 +351,100 @@ func typeText(s string) {
 			procKeybdEvent.Call(0x10, 0, 2, 0)
 		}
 	}
+}
+
+// ---- процессы ----
+
+type procEnt struct {
+	PID  uint32 `json:"pid"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Own  bool   `json:"own"`
+}
+
+type processEntry32 struct {
+	Size            uint32
+	CntUsage        uint32
+	ProcessID       uint32
+	DefaultHeapID   uintptr
+	ModuleID        uint32
+	CntThreads      uint32
+	ParentProcessID uint32
+	PriClassBase    int32
+	Flags           uint32
+	ExeFile         [260]uint16
+}
+
+const (
+	th32csSnapProcess   = 0x00000002
+	processQueryLimited = 0x1000
+	processTerminate    = 0x0001
+)
+
+func procPath(pid uint32) string {
+	h, _, _ := procOpenProcess.Call(processQueryLimited, 0, uintptr(pid))
+	if h == 0 {
+		return ""
+	}
+	defer procCloseHandle.Call(h)
+	buf := make([]uint16, 1024)
+	size := uint32(len(buf))
+	if ok, _, _ := procQueryFullProcessImageNameW.Call(h, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size))); ok == 0 {
+		return ""
+	}
+	if size > uint32(len(buf)) {
+		size = uint32(len(buf))
+	}
+	return syscall.UTF16ToString(buf[:size])
+}
+
+func listProcs() ([]procEnt, error) {
+	snap, _, _ := procCreateToolhelp32Snapshot.Call(th32csSnapProcess, 0)
+	if snap == 0 || snap == uintptr(0xFFFFFFFF) {
+		return nil, fmt.Errorf("не удалось снять список процессов")
+	}
+	defer procCloseHandle.Call(snap)
+
+	var e processEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	self, _, _ := procGetCurrentProcessID.Call()
+
+	out := make([]procEnt, 0, 256)
+	ok, _, _ := procProcess32FirstW.Call(snap, uintptr(unsafe.Pointer(&e)))
+	for ok != 0 {
+		out = append(out, procEnt{
+			PID:  e.ProcessID,
+			Name: syscall.UTF16ToString(e.ExeFile[:]),
+			Path: procPath(e.ProcessID),
+			Own:  uintptr(e.ProcessID) == self,
+		})
+		e.Size = uint32(unsafe.Sizeof(e))
+		ok, _, _ = procProcess32NextW.Call(snap, uintptr(unsafe.Pointer(&e)))
+	}
+
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Own != out[j].Own {
+			return out[i].Own
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+func killProc(spec string) error {
+	pid, err := strconv.ParseUint(strings.TrimSpace(spec), 10, 32)
+	if err != nil || pid == 0 {
+		return fmt.Errorf("неверный pid")
+	}
+	h, _, _ := procOpenProcess.Call(processTerminate, 0, uintptr(pid))
+	if h == 0 {
+		return fmt.Errorf("нет доступа к процессу %d", pid)
+	}
+	defer procCloseHandle.Call(h)
+	if ok, _, _ := procTerminateProcess.Call(h, 0); ok == 0 {
+		return fmt.Errorf("не удалось закрыть процесс %d", pid)
+	}
+	return nil
 }
 
 // ---- кодировка консоли ----
@@ -837,6 +940,18 @@ func handle(c cmd) {
 		err = os.MkdirAll(c.Arg, 0o755)
 		if err == nil {
 			data = "создано"
+		}
+	case "ps":
+		var items []procEnt
+		items, err = listProcs()
+		if err == nil {
+			b, _ := json.Marshal(items)
+			data = string(b)
+		}
+	case "kill":
+		err = killProc(c.Arg)
+		if err == nil {
+			data = "закрыто"
 		}
 	case "devices":
 		data, err = listDevices()
