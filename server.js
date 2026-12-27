@@ -121,6 +121,23 @@ function waitOut(c, cid, ms = 25000) {
   });
 }
 
+// ---- mjpeg ----
+
+function writePart(res, buf) {
+  try {
+    res.write('--wr\r\nContent-Type: image/jpeg\r\nContent-Length: ' + buf.length + '\r\n\r\n');
+    res.write(buf);
+    res.write('\r\n');
+  } catch {}
+}
+
+function pushFrame(c, buf) {
+  for (const s of c.subs) {
+    if (s.res.writableLength > 3 * 1024 * 1024) continue;
+    writePart(s.res, buf);
+  }
+}
+
 function goEnv() {
   return {
     ...process.env,
@@ -156,6 +173,13 @@ if (!fs.existsSync(GO_BIN)) {
   });
 }
 
+setInterval(() => {
+  for (const c of CLIENTS.values()) {
+    c.fps = c.frames || 0;
+    c.frames = 0;
+  }
+}, 1000).unref?.();
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = url.pathname;
@@ -172,7 +196,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/agent/register') {
       const b = await readBody(req);
       const id = String(b.id || '').slice(0, 64) || crypto.randomBytes(8).toString('hex');
-      const c = CLIENTS.get(id) || { id, first: Date.now(), queue: [], out: new Map(), stream: false, scale: 2 };
+      const c = CLIENTS.get(id) || { id, first: Date.now(), queue: [], out: new Map(), stream: false, scale: 2, subs: new Set(), frames: 0, fps: 0 };
       Object.assign(c, {
         host: String(b.host || '?').slice(0, 64),
         os: String(b.os || '?').slice(0, 64),
@@ -207,8 +231,13 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/agent/frame') {
       const c = CLIENTS.get(String(req.headers['x-id'] || ''));
       if (!c) return json(res, 404, {});
-      c.frame = await readRaw(req);
-      c.frameAt = Date.now();
+      const buf = await readRaw(req);
+      if (buf.length > 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
+        c.frame = buf;
+        c.frameAt = Date.now();
+        c.frames = (c.frames || 0) + 1;
+        pushFrame(c, buf);
+      }
       return json(res, 200, { ok: true });
     }
 
@@ -287,6 +316,34 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, stream: c.stream });
     }
 
+    if (action === 'mjpeg' && req.method === 'GET') {
+      if (!c) { res.writeHead(404); return res.end(); }
+      c.scale = Number(url.searchParams.get('scale')) === 1 ? 1 : 2;
+      c.stream = true;
+
+      res.writeHead(200, {
+        'Content-Type': 'multipart/x-mixed-replace; boundary=wr',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        Pragma: 'no-cache',
+        'X-Accel-Buffering': 'no'
+      });
+
+      const sub = { res };
+      c.subs.add(sub);
+      if (c.frame) writePart(res, c.frame);
+
+      res.on('close', () => {
+        c.subs.delete(sub);
+        if (c.subs.size === 0) { c.stream = false; c.frame = null; }
+      });
+      return;
+    }
+
+    if (action === 'stats' && req.method === 'GET') {
+      if (!c) return json(res, 404, { error: 'нет' });
+      return json(res, 200, { fps: c.fps || 0, age: Date.now() - (c.frameAt || 0), stream: !!c.stream });
+    }
+
     if (action === 'frame' && req.method === 'GET') {
       if (!c || !c.frame) { res.writeHead(204); return res.end(); }
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
@@ -295,6 +352,7 @@ const server = http.createServer(async (req, res) => {
 
     if (action === 'kill' && req.method === 'POST') {
       if (!c) return json(res, 404, { error: 'нет' });
+      for (const s of c.subs) { try { s.res.end(); } catch {} }
       CLIENTS.delete(c.id);
       return json(res, 200, { ok: true });
     }
