@@ -92,7 +92,8 @@ function serveStatic(res, p) {
 const STATIC_EXT = new Set(Object.keys(TYPES));
 const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || '—';
 const safeName = (s) => String(s || '').replace(/[^\w.-]+/g, '_').slice(0, 40);
-const accentOf = (u) => (/^#[0-9a-f]{6}$/i.test(u?.accent || '') ? u.accent : '#9bff4d');
+const accentOf = (u) => (/^#[0-9a-f]{6}$/i.test(u?.accent || '') ? u.accent : '#8a8a8a');
+const snowOf = (u) => u?.snow !== false;
 
 function view(c) {
   return {
@@ -282,7 +283,7 @@ const server = http.createServer(async (req, res) => {
       if (buf.length) {
         c.audioSeq++;
         c.audioChunks.push({ seq: c.audioSeq, b64: buf.toString('base64') });
-        while (c.audioChunks.length > 80) c.audioChunks.shift();
+        while (c.audioChunks.length > 120) c.audioChunks.shift();
         for (const w of c.audioWaiters) w();
         c.audioWaiters.clear();
       }
@@ -326,7 +327,9 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/activate' && req.method === 'POST') {
     if (!user) return redirect(res, '/login');
     const { key = '' } = await readBody(req);
-    if (String(key).trim() !== KEY) return html(res, 400, pages.settingsPage(user, accentOf(user), 'ключ не подошёл', ''));
+    if (String(key).trim() !== KEY) {
+      return html(res, 400, pages.settingsPage(user, accentOf(user), snowOf(user), 'ключ не подошёл', ''));
+    }
     db.activate(user);
     return redirect(res, '/app');
   }
@@ -336,10 +339,16 @@ const server = http.createServer(async (req, res) => {
     const { color = '' } = await readBody(req);
     const c = String(color).trim();
     if (!/^#[0-9a-f]{6}$/i.test(c)) {
-      return html(res, 400, pages.settingsPage(user, accentOf(user), 'нужен цвет вида #9bff4d', ''));
+      return html(res, 400, pages.settingsPage(user, accentOf(user), snowOf(user), 'нужен цвет вида #8a8a8a', ''));
     }
     db.setAccent(user, c.toLowerCase());
-    return html(res, 200, pages.settingsPage(user, c.toLowerCase(), '', 'цвет сохранён'));
+    return html(res, 200, pages.settingsPage(user, c.toLowerCase(), snowOf(user), '', 'цвет сохранён'));
+  }
+
+  if (p === '/api/snow' && req.method === 'POST') {
+    if (!user) return redirect(res, '/login');
+    db.setSnow(user, !snowOf(user));
+    return redirect(res, '/app/settings');
   }
 
   if (p === '/api/clients' && req.method === 'GET') {
@@ -419,7 +428,7 @@ const server = http.createServer(async (req, res) => {
       let chunks = collect();
       if (!chunks.length) {
         await new Promise((resolve) => {
-          const t = setTimeout(() => { c.audioWaiters.delete(resolve); resolve(); }, 2500);
+          const t = setTimeout(() => { c.audioWaiters.delete(resolve); resolve(); }, 4000);
           c.audioWaiters.add(() => { clearTimeout(t); resolve(); });
         });
         chunks = collect();
@@ -549,7 +558,7 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/app/settings' && req.method === 'GET') {
     if (!user) return redirect(res, '/login');
-    return html(res, 200, pages.settingsPage(user, accentOf(user), '', ''));
+    return html(res, 200, pages.settingsPage(user, accentOf(user), snowOf(user), '', ''));
   }
 
   if (p.startsWith('/app/client/') && req.method === 'GET') {
