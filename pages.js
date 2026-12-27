@@ -6,6 +6,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
 
 const extra = `
 .row:hover{background:#141414}
+.ua form{display:flex;gap:6px;align-items:center;margin:2px 0}
+.ua input{width:130px}
 td a{color:#e8e8e8;text-decoration:none}
 .sh{background:#0b0b0b;border:1px solid #1e1e1e;border-radius:8px;padding:10px;font:13px/1.5 Rubik,sans-serif;color:#bbb;min-height:180px;white-space:pre-wrap;word-break:break-all;max-height:52vh;overflow:auto}
 .sh-in{display:flex;gap:8px;margin-top:8px}
@@ -115,6 +117,7 @@ function sidebar(user, active) {
 ${item('clients', 'клиенты', '/app')}
 ${item('builder', 'builder', '/app/builder')}
 ${item('settings', 'настройки', '/app/settings')}
+${user.role === 'admin' ? item('users', 'пользователи', '/app/users') : ''}
 </nav><div class="side-foot">${esc(user.login)}<br>премиум: ${user.premium ? 'активен' : 'нет'}</div></aside>`;
 }
 
@@ -149,10 +152,11 @@ function appPage(user, clients) {
   const rows = clients.map((c) => `<tr class="row">
 <td><a href="/app/client/${encodeURIComponent(c.id)}">${esc(c.host)}</a></td>
 <td>${esc(c.os)}</td><td>${esc(c.ip)}</td><td>${esc(c.tag || '—')}</td>
+<td>${esc(c.owner)}</td>
 <td><span class="pill"><i class="dot ${c.status === 'on' ? 'on' : ''}"></i>${c.status === 'on' ? 'online' : 'offline'}</span></td></tr>`).join('');
 
   const body = clients.length
-    ? `<table><thead><tr><th>host</th><th>os</th><th>ip</th><th>тег</th><th>статус</th></tr></thead><tbody>${rows}</tbody></table>`
+    ? `<table><thead><tr><th>host</th><th>os</th><th>ip</th><th>тег</th><th>владелец</th><th>статус</th></tr></thead><tbody>${rows}</tbody></table>`
     : `<div class="empty"><div class="empty-i">0</div><h3>клиентов нет</h3>
 <p>Собери exe в разделе builder и запусти на машине — она появится здесь.</p>
 <a class="btn" href="/app/builder">открыть builder</a></div>`;
@@ -214,6 +218,30 @@ document.getElementById('go').onclick = async () => {
 </script></body></html>`;
 }
 
+function usersPage(user, list) {
+  const rows = list.map((u) => `<tr class="row">
+<td>${esc(u.login)}</td><td>${esc(u.role)}</td><td>${u.premium ? 'да' : 'нет'}</td>
+<td>${new Date(u.createdAt).toLocaleDateString()}</td>
+<td class="ua">${u.id === user.id ? '<span class="out">это ты</span>' : `
+<form method="post" action="/api/users/role"><input type="hidden" name="id" value="${esc(u.id)}">
+<input type="hidden" name="role" value="${u.role === 'admin' ? 'user' : 'admin'}">
+<button class="btn">${u.role === 'admin' ? 'разжаловать' : 'сделать админом'}</button></form>
+<form method="post" action="/api/users/password"><input type="hidden" name="id" value="${esc(u.id)}">
+<input name="password" placeholder="новый пароль" minlength="4" required>
+<button class="btn">сменить пароль</button></form>
+<form method="post" action="/api/users/delete"><input type="hidden" name="id" value="${esc(u.id)}">
+<button class="btn" onclick="return confirm('Удалить ${esc(u.login)}?')">удалить</button></form>`}</td></tr>`).join('');
+
+  return head('пользователи', user.accent, user.snow !== false) + `<body><div class="app">${sidebar(user, 'users')}<main>
+<header class="top"><span class="pill">аккаунтов: ${list.length}</span></header>
+<div class="content">
+<div class="bar"><h2>пользователи</h2></div>
+<table><thead><tr><th>логин</th><th>роль</th><th>премиум</th><th>создан</th><th>действия</th></tr></thead>
+<tbody>${rows}</tbody></table>
+<div class="out" style="margin-top:12px">свой пароль и удаление своего аккаунта — в <a href="/app/settings">настройках</a></div>
+</div></main></div>${user.snow !== false ? SNOW : ''}</body></html>`;
+}
+
 function settingsPage(user, accent, snow, error, ok) {
   return head('настройки', accent, snow) + `<body><div class="app">${sidebar(user, 'settings')}<main>
 <header class="top"><span class="pill">аккаунт</span></header>
@@ -240,6 +268,25 @@ function settingsPage(user, accent, snow, error, ok) {
   <div class="out">сейчас: <b>${snow ? 'включены' : 'выключены'}</b></div>
   <form method="post" action="/api/snow" style="margin-top:10px">
     <button class="btn wide">${snow ? 'выключить' : 'включить'}</button>
+  </form>
+</div>
+<div class="bar" style="margin-top:22px"><h2>пароль</h2></div>
+<div class="card" style="max-width:420px">
+  <h3>смена пароля</h3>
+  <form method="post" action="/api/password">
+    <label class="fld"><span>текущий пароль</span><input type="password" name="current" required autocomplete="current-password"></label>
+    <label class="fld"><span>новый пароль</span><input type="password" name="next" required minlength="4" autocomplete="new-password"></label>
+    <button class="btn pri wide">сменить</button>
+  </form>
+</div>
+<div class="bar" style="margin-top:22px"><h2>удаление</h2></div>
+<div class="card" style="max-width:420px">
+  <h3>удалить аккаунт</h3>
+  <div class="out">клиенты перевесятся на другого админа, аккаунт не восстановить</div>
+  <form method="post" action="/api/account/delete" style="margin-top:12px"
+        onsubmit="return confirm('Удалить аккаунт?')">
+    <label class="fld"><span>пароль для подтверждения</span><input type="password" name="password" required autocomplete="current-password"></label>
+    <button class="btn wide">удалить аккаунт</button>
   </form>
 </div>
 <div class="bar" style="margin-top:22px"><h2>сессия</h2></div>
@@ -304,7 +351,8 @@ function clientPage(user, c, tab) {
   return head(c.host, user.accent, user.snow !== false) + `<body><div class="app">${clientSidebar(user, c, tab)}<main>
 <header class="top">
 <span class="pill"><i class="dot ${c.status === 'on' ? 'on' : ''}"></i>${esc(c.host)}</span>
-<span class="pill">${esc(c.user)}</span><span class="pill">${esc(c.ip)}</span><span class="pill">${esc(c.tag || '—')}</span></header>
+<span class="pill">${esc(c.user)}</span><span class="pill">${esc(c.ip)}</span><span class="pill">${esc(c.tag || '—')}</span>
+<span class="pill">${esc(c.owner)}</span></header>
 <div class="content">${body}</div></main></div>${user.premium ? '' : paywall()}${user.snow !== false ? SNOW : ''}
 <script>
 const ID = ${JSON.stringify(c.id)};
@@ -788,4 +836,4 @@ load(cur);` : ''}
 </script></body></html>`;
 }
 
-module.exports = { authPage, appPage, builderPage, settingsPage, clientPage };
+module.exports = { authPage, appPage, builderPage, settingsPage, usersPage, clientPage };
