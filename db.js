@@ -1,36 +1,32 @@
 'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
 const crypto = require('node:crypto');
+const store = require('./store');
 const auth = require('./auth');
 
-const DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const FILE = path.join(DIR, 'users.json');
-const OWNERS = path.join(DIR, 'owners.json');
+// ======================================================================
+//  ПОСТОЯННЫЕ АККАУНТЫ
+//  Живут в коде: пересоздаются при каждом старте, переживают любой деплой
+//  и рестарт, удалить через панель нельзя.
+//  ЭТАЛОН — эта таблица. Смена пароля/роли в UI действует до ближайшего
+//  рестарта, после чего вернётся то, что написано здесь.
+//  Формат: { name: 'логин', pass: 'пароль', premium: true|false, admin: true|false }
+// ======================================================================
+const ACCOUNTS = [
+  { name: 'dodo_paca', pass: 'dodo5103467', premium: true, admin: true },
+  // { name: 'второй', pass: 'пароль', premium: false, admin: false },
+];
 
 const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
 
-function loadJson(file, fallback) {
-  try {
-    const p = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (Array.isArray(fallback)) return Array.isArray(p) ? p : fallback;
-    return p && typeof p === 'object' && !Array.isArray(p) ? p : fallback;
-  } catch { return fallback; }
-}
+let users = store.read('users.json', []).filter((u) => u && u.id && u.login);
+let aliases = store.read('owners.json', {});
 
-let users = loadJson(FILE, []);
-let aliases = loadJson(OWNERS, {});
+const save = store.writer('users.json', 150);
+const saveAliases = store.writer('owners.json', 150);
 
-function save() {
-  fs.mkdirSync(DIR, { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(users, null, 2));
-}
-
-function saveAliases() {
-  fs.mkdirSync(DIR, { recursive: true });
-  fs.writeFileSync(OWNERS, JSON.stringify(aliases, null, 2));
-}
+const persist = () => save(users);
+const salt = () => crypto.randomBytes(16).toString('hex');
 
 function resolveOwner(id) {
   let cur = String(id || '');
@@ -42,7 +38,7 @@ function resolveOwner(id) {
 function aliasOwner(from, to) {
   if (!from || !to || from === to) return;
   aliases[from] = to;
-  saveAliases();
+  saveAliases(aliases);
 }
 
 function findByLogin(login) {
@@ -55,63 +51,105 @@ function findById(id) {
 }
 
 function all() {
-  return users.map(({ id, login, role, premium, createdAt }) => ({ id, login, role, premium, createdAt }));
+  return users.map(({ id, login, role, premium, locked, createdAt }) =>
+    ({ id, login, role, premium, locked: !!locked, createdAt }));
 }
 
 function admins() {
   return users.filter((u) => u.role === 'admin');
 }
 
-function create(login, hash, salt, extra = {}) {
+function create(login, hash, saltValue, extra = {}) {
   const user = {
     id: crypto.randomBytes(8).toString('hex'),
-    login, hash, salt,
+    login, hash, salt: saltValue,
     premium: false, role: 'user',
     accent: '#8a8a8a', snow: true,
     createdAt: Date.now(),
     ...extra
   };
   users.push(user);
-  save();
+  persist();
   return user;
 }
 
-function activate(user) { user.premium = true; save(); }
-function setAccent(user, color) { user.accent = color; save(); }
-function setSnow(user, on) { user.snow = !!on; save(); }
+function activate(user) { user.premium = true; persist(); }
+function setAccent(user, color) { user.accent = color; persist(); }
+function setSnow(user, on) { user.snow = !!on; persist(); }
 
-function setPassword(user, hash, salt) {
+function setPassword(user, hash, saltValue) {
   user.hash = hash;
-  user.salt = salt;
-  save();
+  user.salt = saltValue;
+  persist();
 }
 
 function setRole(user, role) {
+  if (user.locked) return;
   user.role = role === 'admin' ? 'admin' : 'user';
   if (user.role === 'admin') user.premium = true;
-  save();
+  persist();
 }
 
 function remove(id, receiverId) {
   const i = users.findIndex((u) => u.id === id);
   if (i < 0) return null;
+  if (users[i].locked) return null;
   const [gone] = users.splice(i, 1);
   if (receiverId) aliasOwner(gone.id, receiverId);
-  save();
+  persist();
   return gone;
 }
 
-function seedAdmin() {
-  if (users.length) return null;
-  const salt = crypto.randomBytes(16).toString('hex');
-  const admin = create(ADMIN_LOGIN, auth.hash(ADMIN_PASSWORD, salt), salt, { premium: true, role: 'admin' });
-  console.log(`seeded admin account: ${ADMIN_LOGIN}`);
-  return admin;
+function matches(user, pass) {
+  try { return auth.verify(pass, user); } catch { return false; }
 }
 
-seedAdmin();
+function ensureAccounts() {
+  const list = ACCOUNTS.filter((a) => a && a.name && String(a.pass || '').length >= 4);
+
+  if (!list.length) {
+    if (!findByLogin(ADMIN_LOGIN)) {
+      const s = salt();
+      create(ADMIN_LOGIN, auth.hash(ADMIN_PASSWORD, s), s, { premium: true, role: 'admin', locked: true });
+      console.log(`+ постоянный админ из env: ${ADMIN_LOGIN}`);
+    }
+    return;
+  }
+
+  for (const entry of list) {
+    const login = String(entry.name).trim();
+    const pass = String(entry.pass);
+    const role = entry.admin ? 'admin' : 'user';
+    const premium = !!entry.premium || role === 'admin';
+    const existing = findByLogin(login);
+
+    if (!existing) {
+      const s = salt();
+      create(login, auth.hash(pass, s), s, { role, premium, locked: true });
+      console.log(`+ постоянный аккаунт: ${login}`);
+      continue;
+    }
+
+    let dirty = false;
+    if (existing.locked !== true) { existing.locked = true; dirty = true; }
+    if (existing.login !== login) { existing.login = login; dirty = true; }
+    if (existing.role !== role) { existing.role = role; dirty = true; }
+    if (existing.premium !== premium) { existing.premium = premium; dirty = true; }
+    if (!matches(existing, pass)) {
+      const s = salt();
+      existing.salt = s;
+      existing.hash = auth.hash(pass, s);
+      dirty = true;
+    }
+    if (dirty) persist();
+  }
+}
+
+function flush() { save.flush(); saveAliases.flush(); }
+
+ensureAccounts();
 
 module.exports = {
   findByLogin, findById, all, admins, create, activate, setAccent, setSnow,
-  setPassword, setRole, remove, resolveOwner, aliasOwner
+  setPassword, setRole, remove, resolveOwner, aliasOwner, flush
 };
