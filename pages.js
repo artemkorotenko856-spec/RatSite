@@ -32,6 +32,7 @@ td a{color:#e8e8e8;text-decoration:none}
 .sw input:checked+.sw-i{background:#1f1f1f;border-color:var(--acc)}
 .sw input:checked+.sw-i::after{left:17px;background:var(--acc)}
 .sw.off,.fld.off,#hook-tg.off{opacity:.4;pointer-events:none}
+.tab-pane[hidden]{display:none}
 `;
 
 const SNOW = `<script>
@@ -129,7 +130,7 @@ function authPage(error) {
 function sidebar(user, active) {
   const item = (key, label, href) =>
     `<a class="nav-item${active === key ? ' active' : ''}" href="${href}">${label}</a>`;
-  return `<aside><div class="logo">webrat<span>panel v0.8</span></div><nav>
+  return `<aside><div class="logo">webrat<span>panel v0.9</span></div><nav>
 ${item('clients', 'клиенты', '/app')}
 ${item('builder', 'builder', '/app/builder')}
 ${item('settings', 'настройки', '/app/settings')}
@@ -150,17 +151,6 @@ ${item('fm', 'файлы', href + '?tab=fm')}
 ${item('proc', 'процессы', href + '?tab=proc')}
 ${item('sh', 'shell', href + '?tab=sh')}
 </nav><div class="side-foot">${esc(user.login)}<br>${esc(c.ip)}</div></aside>`;
-}
-
-function builderSidebar(user, tab) {
-  const item = (key, label, href) =>
-    `<a class="nav-item${tab === key ? ' active' : ''}" href="${href}">${label}</a>`;
-  return `<aside><div class="logo">builder<span>сборка .exe</span></div><nav>
-<a class="nav-item back" href="/app"><span class="arrow">←</span>back</a>
-${item('auto', 'автозагрузка', '/app/builder?tab=auto')}
-${item('discord', 'дискорд', '/app/builder?tab=discord')}
-${item('build', 'билд', '/app/builder?tab=build')}
-</nav><div class="side-foot">${esc(user.login)}<br>${user.premium ? 'премиум' : '—'}</div></aside>`;
 }
 
 function paywall() {
@@ -199,6 +189,12 @@ ${body}</div></main></div>${user.premium ? '' : paywall()}${user.snow !== false 
 }
 
 function builderPage(user, host, tab) {
+  const pane = (key, inner) =>
+    `<div class="tab-pane" data-pane="${key}"${tab === key ? '' : ' hidden'}>${inner}</div>`;
+
+  const nav = (key, label) =>
+    `<a class="nav-item${tab === key ? ' active' : ''}" href="#${key}" data-tab="${key}">${label}</a>`;
+
   const auto = `<div class="card" style="max-width:520px">
   <h3>автозапуск</h3>
   <label class="sw"><input type="checkbox" id="admin"><span class="sw-i"></span><span class="sw-l">права администратора</span></label>
@@ -236,55 +232,107 @@ function builderPage(user, host, tab) {
   <div class="out" style="margin-top:12px">go · windows/amd64 · один файл, зависимостей нет</div>
 </div>`;
 
-  const body = tab === 'discord' ? discord : tab === 'build' ? build : auto;
-
-  return head('builder', user.accent, user.snow !== false) + `<body><div class="app">${builderSidebar(user, tab)}<main>
-<header class="top"><span class="pill">сборка .exe</span><span class="pill">${tab === 'auto' ? 'автозагрузка' : tab === 'discord' ? 'дискорд' : 'билд'}</span></header>
-<div class="content"><div class="bar"><h2>builder / ${tab === 'auto' ? 'автозагрузка' : tab === 'discord' ? 'дискорд' : 'билд'}</h2></div>
-${body}</div></main></div>${user.premium ? '' : paywall()}${user.snow !== false ? SNOW : ''}
+  return head('builder', user.accent, user.snow !== false) + `<body><div class="app"><aside><div class="logo">builder<span>сборка .exe</span></div><nav>
+<a class="nav-item back" href="/app"><span class="arrow">←</span>back</a>
+${nav('auto', 'автозагрузка')}
+${nav('discord', 'дискорд')}
+${nav('build', 'билд')}
+</nav><div class="side-foot">${esc(user.login)}<br>${user.premium ? 'премиум' : '—'}</div></aside><main>
+<header class="top"><span class="pill">сборка .exe</span><span class="pill" id="crumb">${tab === 'discord' ? 'дискорд' : tab === 'build' ? 'билд' : 'автозагрузка'}</span></header>
+<div class="content"><div class="bar"><h2 id="title">builder / ${tab === 'discord' ? 'дискорд' : tab === 'build' ? 'билд' : 'автозагрузка'}</h2></div>
+${pane('auto', auto)}
+${pane('discord', discord)}
+${pane('build', build)}
+</div></main></div>${user.premium ? '' : paywall()}${user.snow !== false ? SNOW : ''}
 <script>
+const NAMES = { auto: 'автозагрузка', discord: 'дискорд', build: 'билд' };
+const navItems = [...document.querySelectorAll('.nav-item[data-tab]')];
+const panes = [...document.querySelectorAll('.tab-pane')];
+
+function show(key) {
+  if (!NAMES[key]) key = 'auto';
+  for (const p of panes) p.hidden = p.dataset.pane !== key;
+  for (const n of navItems) n.classList.toggle('active', n.dataset.tab === key);
+  document.getElementById('crumb').textContent = NAMES[key];
+  document.getElementById('title').textContent = 'builder / ' + NAMES[key];
+  try { history.replaceState(null, '', '#' + key); } catch {}
+}
+
+for (const n of navItems) {
+  n.onclick = (e) => {
+    e.preventDefault();
+    show(n.dataset.tab);
+  };
+}
+
 const clean = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const hook = document.getElementById('hook');
-if (hook) {
-  const fld = document.getElementById('hook-fld');
-  const tg = document.getElementById('hook-tg');
-  const sync = () => {
-    fld.classList.toggle('off', !hook.checked);
-    tg.classList.toggle('off', !hook.checked);
-  };
-  hook.onchange = sync;
-  sync();
+const hookFld = document.getElementById('hook-fld');
+const hookTg = document.getElementById('hook-tg');
+
+function syncHook() {
+  hookFld.classList.toggle('off', !hook.checked);
+  hookTg.classList.toggle('off', !hook.checked);
 }
+hook.onchange = syncHook;
 
 let icon = '';
 const ico = document.getElementById('ico');
 const icoFile = document.getElementById('ico-file');
 const icoName = document.getElementById('ico-name');
-if (ico) {
-  ico.onchange = () => {
-    if (ico.checked) icoFile.click();
-    else { icon = ''; icoFile.value = ''; icoName.textContent = 'файл не выбран'; }
+
+ico.onchange = () => {
+  if (ico.checked) icoFile.click();
+  else { icon = ''; icoFile.value = ''; icoName.textContent = 'файл не выбран'; save(); }
+};
+
+icoFile.onchange = () => {
+  const f = icoFile.files[0];
+  if (!f) { ico.checked = false; return; }
+  if (!/\\.ico$/i.test(f.name)) {
+    ico.checked = false;
+    icoName.textContent = 'нужен файл .ico';
+    return;
+  }
+  const r = new FileReader();
+  r.onload = () => {
+    icon = String(r.result).split(',')[1] || '';
+    icoName.textContent = f.name + ' · ' + Math.round(f.size / 1024) + ' кб';
+    save();
   };
-  icoFile.onchange = () => {
-    const f = icoFile.files[0];
-    if (!f) { ico.checked = false; return; }
-    if (!/\\.ico$/i.test(f.name)) {
-      ico.checked = false;
-      icoName.textContent = 'нужен файл .ico';
-      return;
-    }
-    const r = new FileReader();
-    r.onload = () => {
-      icon = String(r.result).split(',')[1] || '';
-      icoName.textContent = f.name + ' · ' + Math.round(f.size / 1024) + ' кб';
-    };
-    r.readAsDataURL(f);
-  };
+  r.readAsDataURL(f);
+};
+
+const KEY = 'webrat.builder';
+const BOOLS = ['admin', 'startup', 'run', 'hook', 'conn', 'newconn', 'shot', 'ico'];
+const TEXTS = ['name', 'tag', 'c2', 'webhook'];
+
+function save() {
+  try {
+    const o = { icon };
+    for (const id of BOOLS) o[id] = document.getElementById(id).checked;
+    for (const id of TEXTS) o[id] = document.getElementById(id).value;
+    localStorage.setItem(KEY, JSON.stringify(o));
+  } catch {}
 }
 
-const go = document.getElementById('go');
-if (go) go.onclick = async () => {
+function load() {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
+  if (!o) return;
+  for (const id of BOOLS) if (typeof o[id] === 'boolean') document.getElementById(id).checked = o[id];
+  for (const id of TEXTS) if (typeof o[id] === 'string') document.getElementById(id).value = o[id];
+  if (o.icon) { icon = o.icon; icoName.textContent = 'иконка выбрана'; }
+}
+
+document.addEventListener('input', save);
+document.addEventListener('change', save);
+
+load();
+syncHook();
+
+document.getElementById('go').onclick = async () => {
   const out = document.getElementById('out');
   out.innerHTML = 'статус: <b>компиляция…</b><br>это занимает до минуты';
   const r = await fetch('/api/build', {
@@ -315,6 +363,8 @@ if (go) go.onclick = async () => {
   dl.href = j.url;
   dl.style.display = 'block';
 };
+
+show(location.hash.slice(1) || ${JSON.stringify(tab)});
 </script></body></html>`;
 }
 
