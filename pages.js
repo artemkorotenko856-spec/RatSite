@@ -146,7 +146,7 @@ function authPage(error) {
 function sidebar(user, active) {
   const item = (key, label, href) =>
     `<a class="nav-item${active === key ? ' active' : ''}" href="${href}">${label}</a>`;
-  return `<aside><div class="logo">webrat<span>panel v1.2</span></div><nav>
+  return `<aside><div class="logo">webrat<span>panel v1.3</span></div><nav>
 ${item('clients', 'клиенты', '/app')}
 ${item('builder', 'builder', '/app/builder')}
 ${item('settings', 'настройки', '/app/settings')}
@@ -184,7 +184,7 @@ function paywall() {
 function appPage(user, clients, users) {
   const online = clients.filter((c) => c.status === 'on').length;
 
-  const rows = clients.map((c) => `<tr class="row" data-href="/app/client/${encodeURIComponent(c.id)}" data-status="${c.status === 'on' ? 'on' : 'off'}" data-oid="${esc(c.oid)}">
+  const rows = clients.map((c) => `<tr class="row" data-id="${esc(c.id)}" data-href="/app/client/${encodeURIComponent(c.id)}" data-status="${c.status === 'on' ? 'on' : 'off'}" data-oid="${esc(c.oid)}">
 <td class="th">${c.thumb ? `<img class="mini-shot" src="data:image/jpeg;base64,${c.thumb}" alt="">` : '<span class="mini-ph"></span>'}</td>
 <td>${esc(c.host)}</td>
 <td>${esc(c.os)}</td>
@@ -200,7 +200,8 @@ function appPage(user, clients, users) {
 <button class="seg" data-f="off">offline</button>
 ${user.role === 'admin' ? `<select id="who"><option value="">все пользователи</option>${users.map((u) => `<option value="${esc(u.id)}">${esc(u.login)}</option>`).join('')}</select>` : ''}
 </div>
-<table><thead><tr><th></th><th>host</th><th>os</th><th>flag</th><th>ip</th><th>тег</th><th>владелец</th><th>статус</th></tr></thead><tbody>${rows}</tbody></table>`
+<table><thead><tr><th></th><th>host</th><th>os</th><th>flag</th><th>ip</th><th>тег</th><th>владелец</th><th>статус</th></tr></thead><tbody>${rows}</tbody></table>
+<div id="menu" class="ctx" hidden></div>`
     : `<div class="empty"><div class="empty-i">0</div><h3>клиентов нет</h3>
 <p>Собери exe в разделе builder и запусти на машине — она появится здесь.</p>
 <a class="btn" href="/app/builder">открыть builder</a></div>`;
@@ -216,6 +217,7 @@ const rows = [...document.querySelectorAll('tbody tr.row')];
 const segs = [...document.querySelectorAll('.seg')];
 const who = document.getElementById('who');
 const q = document.getElementById('q');
+const menu = document.getElementById('menu');
 let f = 'all';
 
 function apply() {
@@ -239,18 +241,51 @@ for (const b of segs) {
 if (who) who.onchange = apply;
 if (q) q.oninput = apply;
 
+function closeMenu() { if (menu) menu.hidden = true; }
+
+async function act(id, kind) {
+  closeMenu();
+  const r = await fetch('/api/clients/' + encodeURIComponent(id) + '/' + kind, { method: 'POST' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || (j && j.ok === false)) alert((j && j.data) || 'не удалось');
+  setTimeout(() => location.reload(), 400);
+}
+
+function openMenu(x, y, id) {
+  menu.innerHTML = '';
+  const add = (label, fn, dg) => {
+    const b = document.createElement('button');
+    b.className = 'ctx-i' + (dg ? ' dg' : '');
+    b.textContent = label;
+    b.onclick = (e) => { e.stopPropagation(); fn(); };
+    menu.appendChild(b);
+  };
+  add('disconnect', () => act(id, 'kill'));
+  add('uninstall', () => { if (confirm('Удалить клиент с машины?')) act(id, 'uninstall'); }, true);
+  menu.hidden = false;
+  menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + 'px';
+  menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + 'px';
+}
+
 for (const r of rows) {
   r.onclick = (e) => {
     if (e.target.closest('a') || e.target.closest('button')) return;
     location.href = r.dataset.href;
   };
+  r.oncontextmenu = (e) => {
+    e.preventDefault();
+    openMenu(e.clientX, e.clientY, r.dataset.id);
+  };
 }
+
+document.addEventListener('click', (e) => { if (menu && !menu.contains(e.target)) closeMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 </script></body></html>`;
 }
 
 function aboutPage(user) {
   return head('о проекте', user.accent, user.snow !== false) + `<body><div class="app">${sidebar(user, 'about')}<main>
-<header class="top"><span class="pill">webrat</span><span class="pill">v1.2</span></header>
+<header class="top"><span class="pill">webrat</span><span class="pill">v1.3</span></header>
 <div class="content">
 <div class="bar"><h2>о проекте</h2></div>
 <div class="card about" style="max-width:720px">
@@ -266,6 +301,7 @@ function aboutPage(user) {
     <li>shell</li>
     <li>права администратора, автозапуск, планировщик, копирование себя, watchdog</li>
     <li>уведомления в дискорд: коннект, скриншот, system info</li>
+    <li>disconnect и uninstall по правому клику в таблице</li>
   </ul>
 
   <h3>зачем</h3>
@@ -305,7 +341,16 @@ function builderPage(user, tab) {
   <div class="out">%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\webrat.cmd</div>
   <label class="sw" style="margin-top:16px"><input type="checkbox" id="run"><span class="sw-i"></span><span class="sw-l">run</span></label>
   <div class="out">HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run → webrat</div>
-  <div class="out" style="margin-top:16px">при обоих выключенных клиент живёт только пока запущен вручную</div>
+
+  <h3 style="margin-top:22px">планировщик заданий</h3>
+  <label class="sw"><input type="checkbox" id="schtask"><span class="sw-i"></span><span class="sw-l">задача при входе</span></label>
+  <label class="fld"><span>имя задачи</span><input id="taskname" type="text" value="webrat"></label>
+  <div class="out">schtasks /sc onlogon, запуск при входе в систему</div>
+
+  <h3 style="margin-top:22px">watchdog</h3>
+  <label class="sw"><input type="checkbox" id="wd"><span class="sw-i"></span><span class="sw-l">WatchDog</span></label>
+  <label class="fld"><span>имя задачи WatchDog</span><input id="wdname" type="text" value="webrat_wd"></label>
+  <div class="out">раз в минуту проверяет процесс и поднимает его если закрыт. задача ставится в планировщик с этим именем</div>
 </div>`;
 
   const discord = `<div class="card" style="max-width:520px">
@@ -327,16 +372,6 @@ function builderPage(user, tab) {
   <label class="fld"><span>куда копировать</span><select id="copydir">${DIRS.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}</select></label>
   <label class="fld"><span>имя файла после копии</span><input id="copyname" type="text" value="webrat.exe"></label>
   <div class="out">клиент скопируется по выбранному пути, запустит копию и закроет оригинал. автозапуск и задачи ставятся уже на копию, оригинал нигде не прописывается</div>
-
-  <h3 style="margin-top:20px">планировщик заданий</h3>
-  <label class="sw"><input type="checkbox" id="schtask"><span class="sw-i"></span><span class="sw-l">задача при входе</span></label>
-  <label class="fld"><span>имя задачи</span><input id="taskname" type="text" value="webrat"></label>
-  <div class="out">schtasks /sc onlogon, запуск при входе в систему</div>
-
-  <h3 style="margin-top:20px">watchdog</h3>
-  <label class="sw"><input type="checkbox" id="wd"><span class="sw-i"></span><span class="sw-l">сторож</span></label>
-  <label class="fld"><span>имя задачи сторожа</span><input id="wdname" type="text" value="webrat_wd"></label>
-  <div class="out">раз в минуту проверяет процесс и поднимает его если закрыт. задача ставится в планировщик с этим именем</div>
 </div>`;
 
   const build = `<div class="card" style="max-width:520px">
@@ -430,8 +465,8 @@ icoFile.onchange = () => {
 };
 
 const KEY = 'webrat.builder';
-const BOOLS = ['admin', 'startup', 'run', 'hook', 'conn', 'newconn', 'shot', 'sys', 'copy', 'schtask', 'wd', 'ico'];
-const TEXTS = ['name', 'tag', 'webhook', 'copyname', 'taskname', 'wdname'];
+const BOOLS = ['admin', 'startup', 'run', 'schtask', 'wd', 'hook', 'conn', 'newconn', 'shot', 'sys', 'copy', 'ico'];
+const TEXTS = ['name', 'tag', 'webhook', 'taskname', 'wdname', 'copyname'];
 const SELECTS = ['copydir'];
 
 function save() {
@@ -475,6 +510,10 @@ document.getElementById('go').onclick = async () => {
       admin: document.getElementById('admin').checked,
       startup: document.getElementById('startup').checked,
       run: document.getElementById('run').checked,
+      schtask: document.getElementById('schtask').checked,
+      taskname: document.getElementById('taskname').value,
+      wd: document.getElementById('wd').checked,
+      wdname: document.getElementById('wdname').value,
       hook: hook.checked,
       webhook: document.getElementById('webhook').value,
       conn: document.getElementById('conn').checked,
@@ -484,10 +523,6 @@ document.getElementById('go').onclick = async () => {
       copy: document.getElementById('copy').checked,
       copydir: document.getElementById('copydir').value,
       copyname: document.getElementById('copyname').value,
-      schtask: document.getElementById('schtask').checked,
-      taskname: document.getElementById('taskname').value,
-      wd: document.getElementById('wd').checked,
-      wdname: document.getElementById('wdname').value,
       icon
     })
   });
