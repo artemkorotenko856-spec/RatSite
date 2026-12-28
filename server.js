@@ -121,6 +121,7 @@ async function geo(ip) {
 function view(c) {
   return {
     id: c.id, host: c.host, os: c.os, user: c.user, ip: c.ip, tag: c.tag, cc: c.cc || '',
+    thumb: c.thumb || '',
     owner: db.findById(c.owner)?.login || '—', oid: c.owner || '',
     build: c.build, status: Date.now() - c.last < ONLINE_MS ? 'on' : 'off', last: c.last
   };
@@ -238,7 +239,7 @@ const server = http.createServer(async (req, res) => {
         id, first: Date.now(), queue: [], out: new Map(), stream: false, scale: 2,
         subs: new Set(), frames: 0, fps: 0,
         camSubs: new Set(), camFrames: 0, camFps: 0, camFrame: null,
-        audioChunks: [], audioSeq: 0, audioWaiters: new Set(), cc: ''
+        audioChunks: [], audioSeq: 0, audioWaiters: new Set(), cc: '', thumb: ''
       };
 
       const host = String(b.host || '?').slice(0, 64);
@@ -268,6 +269,16 @@ const server = http.createServer(async (req, res) => {
         if (cur) cur.cc = cc;
       }).catch(() => {});
       return json(res, 200, { id, ip });
+    }
+
+    if (p === '/api/agent/thumb') {
+      const c = CLIENTS.get(String(req.headers['x-id'] || ''));
+      if (!c) return json(res, 404, {});
+      const buf = await readRaw(req);
+      if (buf.length > 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
+        c.thumb = buf.toString('base64');
+      }
+      return json(res, 200, { ok: true });
     }
 
     if (p === '/api/agent/poll') {
@@ -326,7 +337,7 @@ const server = http.createServer(async (req, res) => {
       if (buf.length) {
         c.audioSeq++;
         c.audioChunks.push({ seq: c.audioSeq, b64: buf.toString('base64') });
-        while (c.audioChunks.length > 120) c.audioChunks.shift();
+        while (c.audioChunks.length > 80) c.audioChunks.shift();
         for (const w of c.audioWaiters) w();
         c.audioWaiters.clear();
       }
@@ -514,11 +525,11 @@ const server = http.createServer(async (req, res) => {
 
     if (action === 'audio' && req.method === 'GET') {
       const since = Number(url.searchParams.get('since')) || 0;
-      const collect = () => c.audioChunks.filter((x) => x.seq > since).slice(0, 40).map((x) => x.b64);
+      const collect = () => c.audioChunks.filter((x) => x.seq > since).slice(0, 30).map((x) => x.b64);
       let chunks = collect();
       if (!chunks.length) {
         await new Promise((resolve) => {
-          const t = setTimeout(() => { c.audioWaiters.delete(resolve); resolve(); }, 4000);
+          const t = setTimeout(() => { c.audioWaiters.delete(resolve); resolve(); }, 3000);
           c.audioWaiters.add(() => { clearTimeout(t); resolve(); });
         });
         chunks = collect();
@@ -715,6 +726,11 @@ const server = http.createServer(async (req, res) => {
     const list = ownClients(user).map(view);
     const users = user.role === 'admin' ? db.all() : [];
     return html(res, 200, pages.appPage(user, list, users));
+  }
+
+  if (p === '/app/about' && req.method === 'GET') {
+    if (!user) return redirect(res, '/login');
+    return html(res, 200, pages.aboutPage(user));
   }
 
   if (p === '/app/builder' && req.method === 'GET') {
