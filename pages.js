@@ -4,8 +4,6 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
 
-const HAT = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 30'%3E%3Cpath d='M5 25 L22 4 Q26 -2 31 5 L35 15 Z' fill='%23d32f2f'/%3E%3Cpath d='M33 12 q5 2 6 9 q-4 3 -8 0 z' fill='%23d32f2f'/%3E%3Ccircle cx='36' cy='9' r='4.4' fill='%23fff'/%3E%3Crect x='1' y='21' width='34' height='7.5' rx='3.7' fill='%23fff'/%3E%3C/svg%3E")`;
-
 const extra = `
 .row:hover{background:#141414}
 .ua form{display:flex;gap:6px;align-items:center;margin:2px 0}
@@ -37,11 +35,6 @@ td a{color:#e8e8e8;text-decoration:none}
 .sw input:checked+.sw-i::after{left:17px;background:var(--acc)}
 .sw.off,.fld.off,#hook-tg.off{opacity:.4;pointer-events:none}
 .tab-pane[hidden]{display:none}
-.logo{position:relative;padding-left:34px}
-.logo::before,.auth-logo::before,.bar h2::before{content:"";position:absolute;width:22px;height:16px;background:${HAT} no-repeat center/contain;pointer-events:none;transform:rotate(-14deg)}
-.logo::before{left:5px;top:5px}
-.auth-logo,.bar h2{position:relative;display:inline-block}
-.auth-logo::before,.bar h2::before{left:-8px;top:-11px}
 .filters{display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
 .seg{background:#0d0d0d;border:1px solid var(--line2);color:var(--dim);padding:6px 11px;font:500 9px Rubik,sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
 .seg:hover{color:#fff}
@@ -49,6 +42,13 @@ td a{color:#e8e8e8;text-decoration:none}
 .filters select{margin-left:auto}
 tbody tr.row{cursor:pointer}
 .flag{width:18px;height:12px;display:block;object-fit:cover}
+.mini-shot{width:34px;height:20px;display:block;object-fit:cover;border:1px solid #1c1c1c;background:#0a0a0a}
+.mini-ph{display:block;width:34px;height:20px;border:1px solid #1c1c1c;background:#0c0c0c}
+.about p{font:400 12.5px/1.9 Rubik,sans-serif;color:#a8a8a8;max-width:62ch;margin-bottom:12px}
+.about h3{margin-top:18px}
+.about ul{margin:0 0 14px 16px;font:400 12.5px/1.9 Rubik,sans-serif;color:#a8a8a8}
+.about b{color:#e8e8e8;font-weight:500}
+.about .sign{margin-top:20px;font:500 10px Rubik,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#4a4a4a}
 `;
 
 const SNOW = `<script>
@@ -146,10 +146,11 @@ function authPage(error) {
 function sidebar(user, active) {
   const item = (key, label, href) =>
     `<a class="nav-item${active === key ? ' active' : ''}" href="${href}">${label}</a>`;
-  return `<aside><div class="logo">webrat<span>panel v1.0</span></div><nav>
+  return `<aside><div class="logo">webrat<span>panel v1.1</span></div><nav>
 ${item('clients', 'клиенты', '/app')}
 ${item('builder', 'builder', '/app/builder')}
 ${item('settings', 'настройки', '/app/settings')}
+${item('about', 'о проекте', '/app/about')}
 ${user.role === 'admin' ? item('users', 'пользователи', '/app/users') : ''}
 </nav><div class="side-foot">${esc(user.login)}<br>премиум: ${user.premium ? 'активен' : 'нет'}</div></aside>`;
 }
@@ -184,6 +185,7 @@ function appPage(user, clients, users) {
   const online = clients.filter((c) => c.status === 'on').length;
 
   const rows = clients.map((c) => `<tr class="row" data-href="/app/client/${encodeURIComponent(c.id)}" data-status="${c.status === 'on' ? 'on' : 'off'}" data-oid="${esc(c.oid)}">
+<td class="th">${c.thumb ? `<img class="mini-shot" src="data:image/jpeg;base64,${c.thumb}" alt="">` : '<span class="mini-ph"></span>'}</td>
 <td>${esc(c.host)}</td>
 <td>${esc(c.os)}</td>
 <td class="fl">${/^[a-z]{2}$/.test(c.cc) ? `<img class="flag" src="https://flagcdn.com/24x18/${c.cc}.png" alt="${c.cc}">` : '—'}</td>
@@ -198,7 +200,7 @@ function appPage(user, clients, users) {
 <button class="seg" data-f="off">offline</button>
 ${user.role === 'admin' ? `<select id="who"><option value="">все пользователи</option>${users.map((u) => `<option value="${esc(u.id)}">${esc(u.login)}</option>`).join('')}</select>` : ''}
 </div>
-<table><thead><tr><th>host</th><th>os</th><th>flag</th><th>ip</th><th>тег</th><th>владелец</th><th>статус</th></tr></thead><tbody>${rows}</tbody></table>`
+<table><thead><tr><th></th><th>host</th><th>os</th><th>flag</th><th>ip</th><th>тег</th><th>владелец</th><th>статус</th></tr></thead><tbody>${rows}</tbody></table>`
     : `<div class="empty"><div class="empty-i">0</div><h3>клиентов нет</h3>
 <p>Собери exe в разделе builder и запусти на машине — она появится здесь.</p>
 <a class="btn" href="/app/builder">открыть builder</a></div>`;
@@ -244,6 +246,38 @@ for (const r of rows) {
   };
 }
 </script></body></html>`;
+}
+
+function aboutPage(user) {
+  return head('о проекте', user.accent, user.snow !== false) + `<body><div class="app">${sidebar(user, 'about')}<main>
+<header class="top"><span class="pill">webrat</span><span class="pill">v1.1</span></header>
+<div class="content">
+<div class="bar"><h2>о проекте</h2></div>
+<div class="card about" style="max-width:720px">
+  <h3>что это</h3>
+  <p>webrat это панель удаленного доступа. По сути обычный рат: собрал exe в билдере, запустил на машине, клиент появился в списке и с ним можно работать из браузера. Никаких установок, зависимостей и баз данных, клиент это один файл на go.</p>
+
+  <h3>что умеет</h3>
+  <ul>
+    <li>экран в реальном времени, мышь и клавиатура</li>
+    <li>камера и микрофон со звуком</li>
+    <li>файлы: просмотр, скачивание, папки архивом, загрузка, создание, удаление</li>
+    <li>процессы с иконками и закрытием</li>
+    <li>shell</li>
+    <li>права администратора и автозапуск</li>
+    <li>уведомления в дискорд: коннект, скриншот, system info</li>
+  </ul>
+
+  <h3>зачем</h3>
+  <p>Сделано для себя и своих, поэтому тут все по простому: темная тема, минимум кнопок, ничего лишнего. Панель работает по ключу активации, аккаунты выдает админ.</p>
+
+  <h3>стек</h3>
+  <p>Сервер на node, клиент на go, разметка руками без фреймворков. Панель крутится на рендере, база не нужна, состояние живет в памяти.</p>
+
+  <div class="sign">by dodo_paca</div>
+</div>
+</div></main></div>${user.premium ? '' : paywall()}${user.snow !== false ? SNOW : ''}
+</body></html>`;
 }
 
 function builderPage(user, tab) {
@@ -584,7 +618,7 @@ function clientPage(user, c, tab) {
 <button class="btn pri" id="mplay">слушать</button>
 <span class="pill" id="mstate">выкл</span></div>
 <div class="meter"><i id="mlevel"></i></div>
-<div class="out" style="margin-top:12px">буфер 0.4 с, s16le 16 кГц</div>`;
+<div class="out" style="margin-top:12px">буфер 0.3 с, s16le 16 кГц, чанк 100 мс</div>`;
 
   const fm = `<div class="fm-path"><button class="btn" id="up">↑</button><input id="path" value="C:\\Users" placeholder="C:\\"><button class="btn" id="go">перейти</button></div>
 <div id="list" class="fm-list">загрузка…</div>
@@ -643,6 +677,13 @@ function fmIconJs(name, dir) {
     + '<rect x="1.6" y="1.2" width="12.8" height="13.6" rx="2" fill="currentColor"/>'
     + '<text x="8" y="11.2" text-anchor="middle" font-size="5.6" font-family="Rubik,sans-serif" font-weight="700" fill="#08090a">' + label + '</text></svg>';
 }
+
+const DEF_ICO = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">' +
+  '<rect x="1.6" y="1.2" width="12.8" height="13.6" rx="2" fill="#7f8b96"/>' +
+  '<text x="8" y="11.2" text-anchor="middle" font-size="5.6" font-family="sans-serif" font-weight="700" fill="#08090a">EXE</text>' +
+  '</svg>'
+);
 ${tab === 'rd' ? `
 const scr = document.getElementById('scr');
 const ph = document.getElementById('ph');
@@ -778,8 +819,8 @@ const mplay = document.getElementById('mplay');
 const mstate = document.getElementById('mstate');
 const mlevel = document.getElementById('mlevel');
 const RATE = 16000;
-const MAXBUF = RATE * 1.2;
-let mlive = false, actx = null, seq = 0, node = null, q = [], buffered = 0;
+const MAXBUF = Math.round(RATE * 0.3);
+let mlive = false, actx = null, seq = 0, node = null, q = [], buffered = 0, last = 0;
 
 async function mfill() {
   const j = await cmd('devices', '');
@@ -819,7 +860,11 @@ function pull(n, out) {
     buffered -= take;
     if (c.o >= c.d.length) q.shift();
   }
-  if (need > 0) out.fill(0, w);
+  if (w > 0) last = out[w - 1];
+  if (need > 0) {
+    for (let i = 0; i < need; i++) out[w + i] = last * (1 - i / need);
+    last = 0;
+  }
 }
 
 function peak(out) {
@@ -835,7 +880,7 @@ async function pump() {
   while (mlive) {
     const r = await fetch(api('/audio?since=' + seq)).then((x) => x.json()).catch(() => null);
     if (!mlive) break;
-    if (!r) { await new Promise((s) => setTimeout(s, 300)); continue; }
+    if (!r) { await new Promise((s) => setTimeout(s, 120)); continue; }
     seq = r.seq || seq;
     for (const b64 of r.chunks) {
       const s = atob(b64);
@@ -863,8 +908,8 @@ async function mset(on) {
       mstate.textContent = j.data || 'ошибка';
       return;
     }
-    actx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: RATE });
-    node = actx.createScriptProcessor(2048, 1, 1);
+    actx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: RATE, latencyHint: 'interactive' });
+    node = actx.createScriptProcessor(1024, 1, 1);
     node.onaudioprocess = (e) => {
       const out = e.outputBuffer.getChannelData(0);
       pull(out.length, out);
@@ -874,6 +919,7 @@ async function mset(on) {
     q = [];
     buffered = 0;
     seq = 0;
+    last = 0;
     mstate.textContent = 'в эфире';
     pump();
   } else {
@@ -938,8 +984,7 @@ function draw() {
     row.className = 'pr-row' + (p.own ? ' own' : '');
     const ic = document.createElement('img');
     ic.className = 'pr-ico';
-    if (p.icon) ic.src = 'data:image/png;base64,' + p.icon;
-    else ic.style.visibility = 'hidden';
+    ic.src = p.icon ? 'data:image/png;base64,' + p.icon : DEF_ICO;
     const pid = document.createElement('span');
     pid.className = 'pr-pid';
     pid.textContent = p.pid;
@@ -1203,4 +1248,4 @@ load(cur).then(() => {
 </script></body></html>`;
 }
 
-module.exports = { authPage, appPage, builderPage, settingsPage, usersPage, clientPage };
+module.exports = { authPage, appPage, aboutPage, builderPage, settingsPage, usersPage, clientPage };
