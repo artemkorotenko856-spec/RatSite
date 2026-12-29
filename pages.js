@@ -321,7 +321,7 @@ function aboutPage(user) {
   <p>Сделано для себя и своих, поэтому тут все по простому: темная тема, минимум кнопок, ничего лишнего. Панель работает по ключу активации, аккаунты выдает админ.</p>
 
   <h3>стек</h3>
-  <p>Сервер на node, клиент на go, разметка руками без фреймворков. Панель крутится на рендере, база не нужна, состояние живет в памяти.</p>
+  <p>Сервер на node, клиент на go, разметка руками без фреймворков. Панель крутится на рендере, база не нужна: аккаунты, сессии и клиенты лежат файлами на диске и переживают рестарт.</p>
 
   <div class="sign">by dodo_paca</div>
 </div>
@@ -717,7 +717,7 @@ function clientPage(user, c, tab) {
 <button class="btn pri" id="mplay">слушать</button>
 <span class="pill" id="mstate">выкл</span></div>
 <div class="meter"><i id="mlevel"></i></div>
-<div class="out" style="margin-top:12px">буфер 0.6 с, s16le 16 кГц, чанк 100 мс, ресемплинг под частоту устройства</div>`;
+<div class="out" style="margin-top:12px">непрерывный поток s16le 16 кГц, джиттер-буфер 0.25 с, куски склеиваются в общий таймлайн без пауз</div>`;
 
   const fm = `<div class="fm-path"><button class="btn" id="up">↑</button><input id="path" value="C:\\Users" placeholder="C:\\"><button class="btn" id="go">перейти</button></div>
 <div id="list" class="fm-list">загрузка…</div>
@@ -973,8 +973,10 @@ const mplay = document.getElementById('mplay');
 const mstate = document.getElementById('mstate');
 const mlevel = document.getElementById('mlevel');
 const RATE = 16000;
-const MAXBUF = Math.round(RATE * 0.6);
-let mlive = false, actx = null, seq = 0, node = null, q = [], buffered = 0, last = 0, frac = 0;
+const TARGET = 0.25;
+const MAXAHEAD = 1.0;
+let mlive = false, actx = null, aborted = null, nextTime = 0;
+const playing = new Set();
 
 async function mfill() {
   const j = await cmd('devices', '');
@@ -993,73 +995,65 @@ async function mfill() {
   }
 }
 
-function push(f32) {
-  q.push(f32);
-  buffered += f32.length;
-  while (buffered > MAXBUF && q.length > 1) {
-    const c = q.shift();
-    buffered -= c.length;
-  }
-}
-
-function pull(n, out) {
-  const rate = (actx && actx.sampleRate) || RATE;
-  const step = RATE / rate;
-  let w = 0;
-  while (w < n) {
-    while (q.length && frac >= q[0].length) {
-      buffered -= q[0].length;
-      frac -= q[0].length;
-      q.shift();
-    }
-    if (!q.length) {
-      const span = Math.max(1, n - w);
-      for (let i = w; i < n; i++) out[i] = last * (1 - (i - w) / span);
-      last = 0;
-      frac = 0;
-      return;
-    }
-    const c = q[0];
-    const i0 = Math.floor(frac);
-    const a = c[i0];
-    const b = i0 + 1 < c.length ? c[i0 + 1] : a;
-    out[w++] = a + (b - a) * (frac - i0);
-    frac += step;
-  }
-  last = out[n - 1];
-}
-
-function peak(out) {
-  let p = 0;
-  for (let i = 0; i < out.length; i += 4) {
-    const v = Math.abs(out[i]);
-    if (v > p) p = v;
-  }
-  mlevel.style.width = Math.min(100, Math.round(p * 220)) + '%';
-}
-
-async function pump() {
-  while (mlive) {
-    const r = await fetch(api('/audio?since=' + seq)).then((x) => x.json()).catch(() => null);
-    if (!mlive) break;
-    if (!r) { await new Promise((s) => setTimeout(s, 120)); continue; }
-    seq = r.seq || seq;
-    for (const b64 of r.chunks) {
-      const s = atob(b64);
-      const u = new Uint8Array(s.length);
-      for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
-      const i16 = new Int16Array(u.buffer, 0, u.byteLength >> 1);
-      const f32 = new Float32Array(i16.length);
-      for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
-      push(f32);
-    }
-  }
-}
-
 function makeCtx() {
   const C = window.AudioContext || window.webkitAudioContext;
   try { return new C({ sampleRate: RATE, latencyHint: 'interactive' }); }
   catch { try { return new C({ latencyHint: 'interactive' }); } catch { return new C(); } }
+}
+
+function meter(i16) {
+  let p = 0;
+  for (let i = 0; i < i16.length; i += 8) {
+    const v = Math.abs(i16[i]);
+    if (v > p) p = v;
+  }
+  mlevel.style.width = Math.min(100, Math.round((p / 32768) * 220)) + '%';
+}
+
+function enqueue(buf, n) {
+  if (!actx || !n) return;
+  const i16 = new Int16Array(buf.buffer, buf.byteOffset, n);
+  const ab = actx.createBuffer(1, n, RATE);
+  ab.getChannelData(0).set(Float32Array.from(i16, (v) => v / 32768));
+  const src = actx.createBufferSource();
+  src.buffer = ab;
+  src.connect(actx.destination);
+  const now = actx.currentTime;
+  if (nextTime < now + 0.02) nextTime = now + TARGET;
+  else if (nextTime - now > MAXAHEAD) nextTime = now + TARGET;
+  src.start(nextTime);
+  nextTime += ab.duration;
+  playing.add(src);
+  src.onended = () => playing.delete(src);
+  meter(i16);
+}
+
+async function pump() {
+  if (!mlive) return;
+  const ctl = new AbortController();
+  aborted = ctl;
+  try {
+    const r = await fetch(api('/audio?t=' + Date.now()), { signal: ctl.signal, cache: 'no-store' });
+    const rd = r.body.getReader();
+    let rest = new Uint8Array(0);
+    while (mlive) {
+      const { value, done } = await rd.read();
+      if (done) break;
+      let all = value;
+      if (rest.length) {
+        all = new Uint8Array(rest.length + value.length);
+        all.set(rest);
+        all.set(value, rest.length);
+      }
+      const even = all.length & ~1;
+      if (even) {
+        const src = (all.byteOffset & 1) ? all.slice(0, even) : all;
+        enqueue(src, even >> 1);
+      }
+      rest = all.slice(even);
+    }
+  } catch {}
+  if (mlive) setTimeout(pump, 250);
 }
 
 async function mset(on) {
@@ -1084,25 +1078,17 @@ async function mset(on) {
       return;
     }
     try { await actx.resume(); } catch {}
-    node = actx.createScriptProcessor(1024, 1, 1);
-    node.onaudioprocess = (e) => {
-      const out = e.outputBuffer.getChannelData(0);
-      pull(out.length, out);
-      peak(out);
-    };
-    node.connect(actx.destination);
-    q = [];
-    buffered = 0;
-    seq = 0;
-    last = 0;
-    frac = 0;
+    nextTime = 0;
     mstate.textContent = 'в эфире';
     pump();
   } else {
     cmd('mic', '', 'stop');
     mstate.textContent = 'выкл';
     mlevel.style.width = '0';
-    if (node) { try { node.disconnect(); } catch {} node = null; }
+    try { if (aborted) aborted.abort(); } catch {}
+    aborted = null;
+    for (const s of playing) { try { s.stop(); } catch {} }
+    playing.clear();
     if (actx) { try { actx.close(); } catch {} actx = null; }
   }
 }
