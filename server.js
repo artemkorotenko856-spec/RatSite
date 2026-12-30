@@ -24,19 +24,11 @@ const CLIENTS = new Map();
 const BUILDS = new Map();
 const GEO = new Map();
 
-// ======================================================================
-//  РЕЕСТР КЛИЕНТОВ НА ДИСКЕ
-// ======================================================================
 const CLIENT_FILE = 'clients.json';
 const CLIENT_KEEP_MS = 30 * 864e5;
 const saveClients = store.writer(CLIENT_FILE, 4000);
 const saveThumbs = store.writer('thumbs.json', 20000);
 
-// ======================================================================
-//  ЖУРНАЛ СОБЫТИЙ
-//  Кольцевой буфер в памяти + logs.json на диске. Пишем подключения,
-//  переподключения, уход в офлайн, ручные снятия, удаления, ошибки сборки.
-// ======================================================================
 const LOG_FILE = 'logs.json';
 const LOG_KEEP = 2000;
 const saveLogs = store.writer(LOG_FILE, 1500);
@@ -544,7 +536,7 @@ const server = http.createServer(async (req, res) => {
     return redirect(res, '/login', { 'Set-Cookie': 'sid=; HttpOnly; Path=/; Max-Age=0' });
   }
 
-     if (p === '/app/users' && req.method === 'GET') {
+  if (p === '/app/users' && req.method === 'GET') {
     if (!user) return redirect(res, '/login');
     if (user.role !== 'admin') return notFound(res);
     const errMap = {
@@ -556,12 +548,38 @@ const server = http.createServer(async (req, res) => {
     return html(res, 200, pages.usersPage(user, db.all(), err));
   }
 
+  if (p === '/api/users/create' && req.method === 'POST') {
+    if (user?.role !== 'admin') return redirect(res, '/login');
+    const { login = '', password = '', role = 'user', premium = '' } = await readBody(req);
+    const name = String(login).trim().slice(0, 32);
+    const pass = String(password);
+    if (name.length < 3) return redirect(res, '/app/users?err=login_short');
+    if (pass.length < 4) return redirect(res, '/app/users?err=pass_short');
+    if (db.findByLogin(name)) return redirect(res, '/app/users?err=exists');
+    const s = crypto.randomBytes(16).toString('hex');
+    const isPremium = premium === '1' || premium === 'on';
+    db.create(name, auth.hash(pass, s), s, {
+      role: role === 'admin' ? 'admin' : 'user',
+      premium: isPremium
+    });
+    logEvent('user', null, `создан пользователь ${name} (${role === 'admin' ? 'админ' : 'юзер'}${isPremium ? ', премиум' : ''})`);
+    return redirect(res, '/app/users');
+  }
+
   if (p === '/api/users/role' && req.method === 'POST') {
     if (user?.role !== 'admin') return redirect(res, '/login');
     const { id = '', role = '' } = await readBody(req);
     const target = db.findById(String(id));
     const want = role === 'admin' ? 'admin' : 'user';
     if (target && !(target.role === 'admin' && want === 'user' && db.admins().length < 2)) db.setRole(target, want);
+    return redirect(res, '/app/users');
+  }
+
+  if (p === '/api/users/premium' && req.method === 'POST') {
+    if (user?.role !== 'admin') return redirect(res, '/login');
+    const { id = '', premium = '' } = await readBody(req);
+    const target = db.findById(String(id));
+    if (target) db.setPremium(target, premium === '1' || premium === 'on');
     return redirect(res, '/app/users');
   }
 
