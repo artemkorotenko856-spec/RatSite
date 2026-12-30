@@ -3,21 +3,6 @@ const crypto = require('node:crypto');
 const store = require('./store');
 const auth = require('./auth');
 
-// ======================================================================
-//  ПОСТОЯННЫЕ АККАУНТЫ
-//  Живут в коде: пересоздаются при каждом старте, переживают любой деплой
-//  и рестарт, удалить через панель нельзя.
-//  ЭТАЛОН — эта таблица. Смена пароля/роли в UI действует до ближайшего
-//  рестарта, после чего вернётся то, что написано здесь.
-//  Формат: { name: 'логин', pass: 'пароль', premium: true|false, admin: true|false }
-// ======================================================================
-const ACCOUNTS = [
-  { name: 'dodo_paca', pass: 'dodo5103467', premium: true, admin: true },
-  { name: 'ITTM20230', pass: 'ITTM20230', premium: true, admin: false },
-  { name: 'improve', pass: 'KrutoiPacik777', premium: true, admin: false },
-  { name: 'sn3yt', pass: 'pidorik123', premium: true, admin: false },
-];
-
 const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
 
@@ -106,45 +91,16 @@ function matches(user, pass) {
   try { return auth.verify(pass, user); } catch { return false; }
 }
 
+// Создаём только админа из переменных окружения, если пользователей ещё нет.
 function ensureAccounts() {
-  const list = ACCOUNTS.filter((a) => a && a.name && String(a.pass || '').length >= 4);
-
-  if (!list.length) {
-    if (!findByLogin(ADMIN_LOGIN)) {
-      const s = salt();
-      create(ADMIN_LOGIN, auth.hash(ADMIN_PASSWORD, s), s, { premium: true, role: 'admin', locked: true });
-      console.log(`+ постоянный админ из env: ${ADMIN_LOGIN}`);
-    }
-    return;
-  }
-
-  for (const entry of list) {
-    const login = String(entry.name).trim();
-    const pass = String(entry.pass);
-    const role = entry.admin ? 'admin' : 'user';
-    const premium = !!entry.premium || role === 'admin';
-    const existing = findByLogin(login);
-
-    if (!existing) {
-      const s = salt();
-      create(login, auth.hash(pass, s), s, { role, premium, locked: true });
-      console.log(`+ постоянный аккаунт: ${login}`);
-      continue;
-    }
-
-    let dirty = false;
-    if (existing.locked !== true) { existing.locked = true; dirty = true; }
-    if (existing.login !== login) { existing.login = login; dirty = true; }
-    if (existing.role !== role) { existing.role = role; dirty = true; }
-    if (existing.premium !== premium) { existing.premium = premium; dirty = true; }
-    if (!matches(existing, pass)) {
-      const s = salt();
-      existing.salt = s;
-      existing.hash = auth.hash(pass, s);
-      dirty = true;
-    }
-    if (dirty) persist();
-  }
+  if (users.length) return;
+  const s = salt();
+  create(ADMIN_LOGIN, auth.hash(ADMIN_PASSWORD, s), s, {
+    premium: true,
+    role: 'admin',
+    locked: true
+  });
+  console.log(`+ начальный админ из env: ${ADMIN_LOGIN}`);
 }
 
 function flush() { save.flush(); saveAliases.flush(); }
