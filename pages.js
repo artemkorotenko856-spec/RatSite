@@ -4,8 +4,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
 
-// гифка на странице «о проекте» — прямая ссылка на файл, не на страницу klipy
-const ABOUT_GIF = ' https://www.image2url.com/r2/default/gifs/1798602744993-c880696a-fe5e-4700-ad48-3d3cb714d272.gif';
+// гифка лежит в корне репозитория и отдаётся своим же сервером
+const ABOUT_GIF = '/Q3YHUd9e0CP7qXFh8.gif';
 
 const extra = `
 .row:hover{background:#141414}
@@ -134,7 +134,7 @@ const SNOW = `<script>
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
 })();
-<\/script>`;
+<\\/script>`;
 
 const head = (title, accent, snow) => `<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -293,6 +293,16 @@ for (const r of rows) {
   };
 }
 
+let seen = rows.length;
+setInterval(async () => {
+  try {
+    const r = await fetch('/api/clients');
+    if (!r.ok) return;
+    const j = await r.json();
+    if (Array.isArray(j) && j.length !== seen) location.reload();
+  } catch {}
+}, 4000);
+
 document.addEventListener('click', (e) => { if (menu && !menu.contains(e.target)) closeMenu(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 </script></body></html>`;
@@ -304,7 +314,7 @@ function aboutPage(user) {
 <div class="content">
 <div class="bar"><h2>о проекте</h2></div>
 <div class="card about" style="max-width:720px">
-  <div class="about-gif" id="agif"><img src="${esc(ABOUT_GIF)}" alt="zazu" onerror="this.parentNode.remove()"></div>
+  <div class="about-gif"><img src="${ABOUT_GIF}" alt="" loading="lazy" onerror="this.style.display='none'"></div>
   <h3>что это</h3>
   <p>webrat это панель удаленного доступа. По сути обычный рат: собрал exe в билдере, запустил на машине, клиент появился в списке и с ним можно работать из браузера. Никаких установок, зависимостей и баз данных, клиент это один файл на go.</p>
 
@@ -394,7 +404,7 @@ function builderPage(user, tab) {
 
   <h3 style="margin-top:22px">анти виртуал</h3>
   <label class="sw"><input type="checkbox" id="vm" checked><span class="sw-i"></span><span class="sw-l">не запускаться на виртуалке</span></label>
-  <div class="out">клиент считает баллы по железу, прошивке, MAC, реестру и службам гостевых дополнений (vmware, virtualbox, qemu, xen, parallels, windows sandbox). при пороге молча выходит: ни папок, ни задач, ни клиента в панели. хост с hyper-v и VBS порог не набирает</div>
+  <div class="out">клиент считает баллы: strong (4) — прошивка, SMBIOS, модель железа, диск, гостевые службы и дополнения, windows sandbox; weak (1) — мало ядер, мало памяти, hypervisor-бит, MAC гостевого OUI. выход при strong ≥ 2 или strong ≥ 1 и сумме ≥ 6, поэтому хост с hyper-v, VBS или vmware workstation не отсеивается. причина пишется в %TEMP%\\webrat\\vm.log</div>
 </div>`;
 
   const build = `<div class="card" style="max-width:520px">
@@ -726,7 +736,7 @@ function clientPage(user, c, tab) {
 <div class="meter"><i id="mlevel"></i></div>
 <div class="out" style="margin-top:12px">непрерывный поток s16le 16 кГц, джиттер-буфер 0.25 с, куски склеиваются в общий таймлайн без пауз</div>`;
 
-  const fm = `<div class="fm-path"><button class="btn" id="up">↑</button><input id="path" value="C:\\Users" placeholder="C:\\"><button class="btn" id="go">перейти</button></div>
+  const fm = `<div class="fm-path"><button class="btn" id="up">↑</button><input id="path" value="C:\\\\Users" placeholder="C:\\\\"><button class="btn" id="go">перейти</button></div>
 <div id="list" class="fm-list">загрузка…</div>
 <div id="menu" class="ctx" hidden></div>
 <input id="file" type="file" multiple hidden>`;
