@@ -780,7 +780,7 @@ const server = http.createServer(async (req, res) => {
         '-s', '-w', '-H', 'windowsgui',
         `-X main.c2=${c2}`, `-X main.key=${KEY}`, `-X main.owner=${user.id}`,
         `-X main.tag=${tag}`, `-X main.build=${name}`,
-        `-X main.admin=${admin}`, `-X main.startup=${startup}`, `-X main.run=${run}`,
+        `-X main.admin=${admin}`, `-X main.startup=${startup}`, `-X main.runKey=${run}`,
         `-X main.schtask=${schtask}`, `-X main.taskName=${taskName}`,
         `-X main.wd=${wd}`, `-X main.wdName=${wdName}`,
         `-X main.copyOn=${copy}`, `-X main.copyDir=${copyDir}`, `-X main.copyName=${copyName}`,
