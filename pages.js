@@ -5,7 +5,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
 }[c]));
 
 // гифка на странице «о проекте» — прямая ссылка на файл, не на страницу klipy
-const ABOUT_GIF = 'https://static.klipy.com/ii/zazu-christmas-bean-cat-dancing.gif';
+const ABOUT_GIF = 'https://www.image2url.com/r2/default/gifs/1798602744993-c880696a-fe5e-4700-ad48-3d3cb714d272.gif';
 
 const extra = `
 .row:hover{background:#141414}
@@ -304,7 +304,7 @@ function aboutPage(user) {
 <div class="content">
 <div class="bar"><h2>о проекте</h2></div>
 <div class="card about" style="max-width:720px">
-  <div class="about-gif"><img src="${esc(ABOUT_GIF)}" alt="zazu" loading="lazy"></div>
+  <div class="about-gif" id="agif"><img src="${esc(ABOUT_GIF)}" alt="zazu" onerror="this.parentNode.remove()"></div>
   <h3>что это</h3>
   <p>webrat это панель удаленного доступа. По сути обычный рат: собрал exe в билдере, запустил на машине, клиент появился в списке и с ним можно работать из браузера. Никаких установок, зависимостей и баз данных, клиент это один файл на go.</p>
 
