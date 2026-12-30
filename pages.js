@@ -134,7 +134,7 @@ const SNOW = `<script>
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
 })();
-<\\/script>`;
+</script>`;
 
 const head = (title, accent, snow) => `<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
