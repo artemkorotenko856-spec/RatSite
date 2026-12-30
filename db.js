@@ -39,7 +39,7 @@ function findById(id) {
 
 function all() {
   return users.map(({ id, login, role, premium, locked, createdAt }) =>
-    ({ id, login, role, premium, locked: !!locked, createdAt }));
+    ({ id, login, role, premium: !!premium, locked: !!locked, createdAt }));
 }
 
 function admins() {
@@ -61,6 +61,7 @@ function create(login, hash, saltValue, extra = {}) {
 }
 
 function activate(user) { user.premium = true; persist(); }
+function setPremium(user, on) { user.premium = !!on; persist(); }
 function setAccent(user, color) { user.accent = color; persist(); }
 function setSnow(user, on) { user.snow = !!on; persist(); }
 
@@ -107,6 +108,6 @@ function flush() { save.flush(); saveAliases.flush(); }
 ensureAccounts();
 
 module.exports = {
-  findByLogin, findById, all, admins, create, activate, setAccent, setSnow,
-  setPassword, setRole, remove, resolveOwner, aliasOwner, flush
+  findByLogin, findById, all, admins, create, activate, setPremium,
+  setAccent, setSnow, setPassword, setRole, remove, resolveOwner, aliasOwner, flush
 };
