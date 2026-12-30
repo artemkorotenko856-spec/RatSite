@@ -1042,7 +1042,7 @@ func camStart(name string) error {
 	cc := hiddenCmd(ff, "-hide_banner", "-loglevel", "error",
 		"-f", "dshow", "-i", "video="+name,
 		"-vf", "scale=640:-2", "-q:v", "7", "-f", "mjpeg", "pipe:1")
-	stdout, err := cc.StdOutPipe()
+	stdout, err := cc.StdoutPipe()
 	if err != nil {
 		return err
 	}
@@ -1105,7 +1105,7 @@ func micStart(name string) error {
 	cc := hiddenCmd(ff, "-hide_banner", "-loglevel", "error",
 		"-f", "dshow", "-i", "audio="+name,
 		"-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1")
-	stdout, err := cc.StdOutPipe()
+	stdout, err := cc.StdoutPipe()
 	if err != nil {
 		return err
 	}
