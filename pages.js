@@ -4,6 +4,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
 
+// гифка на странице «о проекте» — прямая ссылка на файл, не на страницу klipy
+const ABOUT_GIF = 'https://static.klipy.com/ii/zazu-christmas-bean-cat-dancing.gif';
+
 const extra = `
 .row:hover{background:#141414}
 .ua form{display:flex;gap:6px;align-items:center;margin:2px 0}
@@ -12,7 +15,7 @@ td a{color:#e8e8e8;text-decoration:none}
 .sh{background:#0b0b0b;border:1px solid #1e1e1e;border-radius:8px;padding:10px;font:13px/1.5 Rubik,sans-serif;color:#bbb;min-height:180px;white-space:pre-wrap;word-break:break-all;max-height:52vh;overflow:auto}
 .sh-in{display:flex;gap:8px;margin-top:8px}
 .sh-in input{flex:1}
-.shot{width:100%;height:auto;object-fit:contain;display:block;cursor:crosshair}
+.shot{width:100%;height:auto;object-fit:contain;display:block;cursor:default}
 .rd{height:auto;min-height:200px;align-content:center}
 #stage:fullscreen{background:#000;display:flex;align-items:center;justify-content:center}
 #stage:fullscreen .shot{max-height:100vh;width:auto}
@@ -33,7 +36,7 @@ td a{color:#e8e8e8;text-decoration:none}
 .sw-i::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#777;transition:.15s}
 .sw input:checked+.sw-i{background:#1f1f1f;border-color:var(--acc)}
 .sw input:checked+.sw-i::after{left:17px;background:var(--acc)}
-.sw.off,.fld.off,#hook-tg.off{opacity:.4;pointer-events:none}
+.sw.off,.fld.off,#hook-tg.off,#keys.off{opacity:.4;pointer-events:none}
 .tab-pane[hidden]{display:none}
 .filters{display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
 .seg{background:#0d0d0d;border:1px solid var(--line2);color:var(--dim);padding:6px 11px;font:500 9px Rubik,sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
@@ -49,6 +52,8 @@ tbody tr.row{cursor:pointer}
 .about ul{margin:0 0 14px 16px;font:400 12.5px/1.9 Rubik,sans-serif;color:#a8a8a8}
 .about b{color:#e8e8e8;font-weight:500}
 .about .sign{margin-top:20px;font:500 10px Rubik,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#4a4a4a}
+.about-gif{margin:-20px -20px 18px;border-bottom:1px solid var(--line);background:#050505;overflow:hidden;line-height:0}
+.about-gif img{width:100%;display:block}
 .fun-grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));align-items:start}
 .fun-grid .card{padding:10px}
 .fun-grid h3{margin:0 0 6px;font-size:11px}
@@ -156,10 +161,10 @@ function sidebar(user, active) {
   const item = (key, label, href) =>
     `<a class="nav-item${active === key ? ' active' : ''}" href="${href}">${label}</a>`;
   return `<aside><div class="logo">webrat<span>panel v1.3</span></div><nav>
+${item('about', 'о проекте', '/app/about')}
 ${item('clients', 'клиенты', '/app')}
 ${item('builder', 'builder', '/app/builder')}
 ${item('settings', 'настройки', '/app/settings')}
-${item('about', 'о проекте', '/app/about')}
 ${user.role === 'admin' ? item('users', 'пользователи', '/app/users') : ''}
 </nav><div class="side-foot">${esc(user.login)}<br>премиум: ${user.premium ? 'активен' : 'нет'}</div></aside>`;
 }
@@ -299,6 +304,7 @@ function aboutPage(user) {
 <div class="content">
 <div class="bar"><h2>о проекте</h2></div>
 <div class="card about" style="max-width:720px">
+  <div class="about-gif"><img src="${esc(ABOUT_GIF)}" alt="zazu" loading="lazy"></div>
   <h3>что это</h3>
   <p>webrat это панель удаленного доступа. По сути обычный рат: собрал exe в билдере, запустил на машине, клиент появился в списке и с ним можно работать из браузера. Никаких установок, зависимостей и баз данных, клиент это один файл на go.</p>
 
@@ -312,7 +318,7 @@ function aboutPage(user) {
     <li>fun: запуск файла, обои, ссылки, фейк-окна, громкость, буфер, мышь</li>
     <li>права администратора, автозапуск, планировщик, копирование себя, watchdog</li>
     <li>самовосстановление автозапуска, задач и файла, если их снесли</li>
-    <li>анти виртуал: отсев песочниц по процессам гостевых дополнений</li>
+    <li>анти виртуал: отсев песочниц по железу, прошивке, реестру и гостевым службам</li>
     <li>уведомления в дискорд: коннект, скриншот, system info</li>
     <li>disconnect и uninstall по правому клику в таблице</li>
   </ul>
@@ -388,7 +394,7 @@ function builderPage(user, tab) {
 
   <h3 style="margin-top:22px">анти виртуал</h3>
   <label class="sw"><input type="checkbox" id="vm" checked><span class="sw-i"></span><span class="sw-l">не запускаться на виртуалке</span></label>
-  <div class="out">клиент смотрит процессы гостевых дополнений (vboxservice, vboxtray, vmtoolsd, qemu-ga и т.п.), при двух совпадениях молча выходит: ни папок, ни задач, ни клиента в панели</div>
+  <div class="out">клиент считает баллы по железу, прошивке, MAC, реестру и службам гостевых дополнений (vmware, virtualbox, qemu, xen, parallels, windows sandbox). при пороге молча выходит: ни папок, ни задач, ни клиента в панели. хост с hyper-v и VBS порог не набирает</div>
 </div>`;
 
   const build = `<div class="card" style="max-width:520px">
@@ -700,10 +706,11 @@ const CAT = [
 function clientPage(user, c, tab) {
   const rd = `<div class="rd-bar">
 <button class="btn pri" id="play">старт</button>
+<label class="sw" style="margin:0"><input type="checkbox" id="mouse"><span class="sw-i"></span><span class="sw-l">mouse</span></label>
 <span class="pill" id="fps">0 fps</span></div>
 <div class="rd" id="stage"><img class="shot" id="scr" alt="" style="display:none">
 <div class="rd-ph" id="ph">нажми «старт»<br><span>${esc(c.os)} · ${esc(c.ip)}</span></div></div>
-<input id="keys" class="search" style="width:100%;margin-top:10px" placeholder="клик по экрану — мышь, правый клик — правый клик, фокус в это поле — клавиатура">`;
+<input id="keys" class="search off" style="width:100%;margin-top:10px" readonly placeholder="включи mouse — клик, перетаскивание и клавиатура">`;
 
   const cam = `<div class="rd-bar">
 <select id="cdev"><option value="">поиск устройств…</option></select>
@@ -844,7 +851,19 @@ const ph = document.getElementById('ph');
 const fpsEl = document.getElementById('fps');
 const playBtn = document.getElementById('play');
 const keys = document.getElementById('keys');
+const mouseSw = document.getElementById('mouse');
+const mo = () => !!mouseSw.checked;
 let live = false, statT = null;
+
+function syncMouse() {
+  const on = mo();
+  keys.classList.toggle('off', !on);
+  keys.readOnly = !on;
+  scr.style.cursor = on ? 'crosshair' : 'default';
+  if (!on) keys.blur();
+}
+mouseSw.onchange = syncMouse;
+syncMouse();
 
 function setLive(on) {
   if (on === live) return;
@@ -880,24 +899,45 @@ scr.onerror = () => {
   setTimeout(() => { if (live) scr.src = api('/mjpeg?t=' + Date.now()); }, 600);
 };
 
-scr.onclick = (e) => {
+function pos(e) {
   const r = scr.getBoundingClientRect();
-  input({ type: 'click', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+  return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+}
+
+scr.onclick = (e) => {
+  if (!mo()) return;
+  const p = pos(e);
+  input({ type: 'click', x: p.x, y: p.y });
   keys.focus();
 };
 
 scr.oncontextmenu = (e) => {
   e.preventDefault();
-  const r = scr.getBoundingClientRect();
-  input({ type: 'rclick', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+  if (!mo()) return;
+  const p = pos(e);
+  input({ type: 'rclick', x: p.x, y: p.y });
 };
 
 scr.onmousemove = (e) => {
-  const r = scr.getBoundingClientRect();
-  input({ type: 'move', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+  if (!mo()) return;
+  const p = pos(e);
+  input({ type: 'move', x: p.x, y: p.y });
+};
+
+scr.onmousedown = (e) => {
+  if (!mo() || e.button !== 0) return;
+  const p = pos(e);
+  input({ type: 'down', x: p.x, y: p.y });
+};
+
+scr.onmouseup = (e) => {
+  if (!mo() || e.button !== 0) return;
+  const p = pos(e);
+  input({ type: 'up', x: p.x, y: p.y });
 };
 
 keys.onkeydown = (e) => {
+  if (!mo()) return;
   e.preventDefault();
   if (e.key.length === 1) input({ type: 'text', text: e.key });
   else input({ type: 'key', key: e.key });
