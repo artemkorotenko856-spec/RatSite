@@ -417,7 +417,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ---- панель ----
-  if (p === '/' && req.method === 'GET') return redirect(res, user ? '/app' : '/login');
+  if (p === '/' && req.method === 'GET') return redirect(res, user ? '/app/about' : '/login');
 
   if (p === '/login' && req.method === 'GET') return html(res, 200, pages.authPage());
   if (p === '/register' && req.method === 'GET') return redirect(res, '/login');
@@ -428,7 +428,7 @@ const server = http.createServer(async (req, res) => {
     if (!found || !auth.verify(String(password), found)) {
       return html(res, 401, pages.authPage('неверный логин или пароль'));
     }
-    return redirect(res, '/app', { 'Set-Cookie': cookieStr(auth.createSession(found.id), req) });
+    return redirect(res, '/app/about', { 'Set-Cookie': cookieStr(auth.createSession(found.id), req) });
   }
 
   if (p === '/api/logout' && req.method === 'POST') {
@@ -444,7 +444,7 @@ const server = http.createServer(async (req, res) => {
       return html(res, 400, pages.settingsPage(user, accentOf(user), snowOf(user), 'ключ не подошёл', '', t));
     }
     db.activate(user);
-    return redirect(res, '/app');
+    return redirect(res, '/app/about');
   }
 
   if (p === '/api/accent' && req.method === 'POST') {
