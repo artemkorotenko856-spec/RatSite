@@ -283,6 +283,20 @@ setInterval(() => {
 
 for (const c of CLIENTS.values()) c.owner = db.resolveOwner(c.owner);
 
+// восстановленные клиенты с мёртвым владельцем вешаем на первого админа,
+// иначе после пересоздания users.json они не видны никому, кроме админа
+(function fixOwners() {
+  const fallback = db.admins()[0]?.id || '';
+  let n = 0;
+  for (const c of CLIENTS.values()) {
+    if (c.owner && db.findById(c.owner)) continue;
+    if (!fallback) break;
+    c.owner = fallback;
+    n++;
+  }
+  if (n) { persistClients(); console.log(`[clients] перевешено на админа: ${n}`); }
+})();
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = url.pathname;
