@@ -91,7 +91,6 @@ function matches(user, pass) {
   try { return auth.verify(pass, user); } catch { return false; }
 }
 
-// Создаём только админа из переменных окружения, если пользователей ещё нет.
 function ensureAccounts() {
   if (users.length) return;
   const s = salt();
