@@ -85,6 +85,8 @@ tr:hover td{background:#0b0b0b}
 .ctx-i.dg:hover{background:#2a1210;color:#ff8a80}
 .meter{height:8px;border:1px solid var(--line2);background:#060606;margin-top:10px;overflow:hidden}
 .meter i{display:block;height:100%;width:0;background:var(--acc);transition:width .08s linear}
+.about-gif{margin:-20px -20px 18px;border-bottom:1px solid var(--line);background:#050505;overflow:hidden;line-height:0}
+.about-gif img{width:100%;display:block}
 @media(max-width:640px){
   .app{grid-template-columns:1fr}
   aside{border-right:0;border-bottom:1px solid var(--line)}
