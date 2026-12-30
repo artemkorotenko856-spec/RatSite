@@ -5,7 +5,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
 }[c]));
 
 // гифка на странице «о проекте» — прямая ссылка на файл, не на страницу klipy
-const ABOUT_GIF = 'https://www.image2url.com/r2/default/gifs/1798602744993-c880696a-fe5e-4700-ad48-3d3cb714d272.gif';
+const ABOUT_GIF = 'https://github.com/artemkorotenko856-spec/RatSite/blob/main/Q3YHUd9e0CP7qXFh8.gif';
 
 const extra = `
 .row:hover{background:#141414}
