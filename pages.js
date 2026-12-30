@@ -63,6 +63,9 @@ tbody tr.row{cursor:pointer}
 .fun-2{display:flex;gap:6px}
 .fun-2>*{flex:1;min-width:0}
 .fun-grid textarea{width:100%;background:#0b0b0b;border:1px solid var(--line2);color:var(--fg);padding:6px;font:12px Rubik,sans-serif;resize:vertical;outline:none;border-radius:0}
+.lg-time{color:#6f6f6f;white-space:nowrap;font:11px ui-monospace,monospace}
+.lg-kind{border:1px solid;padding:1px 6px;font:500 9px Rubik,sans-serif;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.lg-d{color:#9a9a9a;font-size:12px}
 `;
 
 const SNOW = `<script>
@@ -163,6 +166,7 @@ function sidebar(user, active) {
   return `<aside><div class="logo">webrat<span>panel v1.3</span></div><nav>
 ${item('about', 'о проекте', '/app/about')}
 ${item('clients', 'клиенты', '/app')}
+${item('logs', 'логи', '/app/logs')}
 ${item('builder', 'builder', '/app/builder')}
 ${item('settings', 'настройки', '/app/settings')}
 ${user.role === 'admin' ? item('users', 'пользователи', '/app/users') : ''}
@@ -1551,4 +1555,76 @@ load(cur).then(() => {
 </script></body></html>`;
 }
 
-module.exports = { authPage, appPage, aboutPage, builderPage, settingsPage, usersPage, clientPage };
+const LOG_KINDS = {
+  connect: ['подключение', '#4ade80'],
+  reconnect: ['переподключение', '#4da3ff'],
+  offline: ['офлайн', '#8a8a8a'],
+  disconnect: ['снят', '#fb923c'],
+  uninstall: ['удалён', '#ef4444'],
+  error: ['ошибка', '#ef4444'],
+  build: ['сборка', '#a78bfa']
+};
+
+const LOG_GROUPS = { all: null, in: ['connect', 'reconnect'], out: ['offline', 'disconnect', 'uninstall'], err: ['error'] };
+
+function logsPage(user, list) {
+  const shown = list.slice(0, 500);
+
+  const rows = shown.map((e) => {
+    const [label, color] = LOG_KINDS[e.kind] || [e.kind || '?', '#8a8a8a'];
+    const t = new Date(e.at);
+    return `<tr class="row" data-kind="${esc(e.kind)}">
+<td class="lg-time">${esc(t.toLocaleDateString() + ' ' + t.toLocaleTimeString())}</td>
+<td><span class="lg-kind" style="color:${color};border-color:${color}">${esc(label)}</span></td>
+<td>${esc(e.host || '—')}</td><td>${esc(e.user || '—')}</td><td>${esc(e.ip || '—')}</td>
+<td>${esc(e.owner || '—')}</td><td class="lg-d">${esc(e.detail || '')}</td></tr>`;
+  }).join('');
+
+  const body = shown.length
+    ? `<div class="filters">
+<button class="seg active" data-g="all">все</button>
+<button class="seg" data-g="in">подключения</button>
+<button class="seg" data-g="out">отключения</button>
+<button class="seg" data-g="err">ошибки</button>
+</div>
+<table><thead><tr><th>время</th><th>событие</th><th>host</th><th>user</th><th>ip</th><th>владелец</th><th>детали</th></tr></thead><tbody>${rows}</tbody></table>`
+    : `<div class="empty"><div class="empty-i">0</div><h3>событий нет</h3>
+<p>Как только клиент подключится, здесь появится запись.</p></div>`;
+
+  return head('логи', user.accent, user.snow !== false) + `<body><div class="app">${sidebar(user, 'logs')}<main>
+<header class="top"><span class="pill">событий: ${list.length}</span></header>
+<div class="content">
+<div class="bar"><h2>логи</h2><button class="btn" onclick="location.reload()">обновить</button></div>
+${body}</div></main></div>${user.premium ? '' : paywall()}${user.snow !== false ? SNOW : ''}
+<script>
+const rows = [...document.querySelectorAll('tbody tr.row')];
+const segs = [...document.querySelectorAll('.seg')];
+const GROUPS = ${JSON.stringify(LOG_GROUPS)};
+let g = 'all';
+
+function apply() {
+  const kinds = GROUPS[g];
+  for (const r of rows) r.hidden = !!kinds && !kinds.includes(r.dataset.kind);
+}
+
+for (const b of segs) {
+  b.onclick = () => {
+    g = b.dataset.g;
+    for (const x of segs) x.classList.toggle('active', x === b);
+    apply();
+  };
+}
+
+let n = ${shown.length};
+setInterval(async () => {
+  try {
+    const r = await fetch('/api/logs');
+    if (!r.ok) return;
+    const j = await r.json();
+    if (typeof j.n === 'number' && j.n !== n) location.reload();
+  } catch {}
+}, 5000);
+</script></body></html>`;
+}
+
+module.exports = { authPage, appPage, aboutPage, builderPage, settingsPage, usersPage, clientPage, logsPage };
