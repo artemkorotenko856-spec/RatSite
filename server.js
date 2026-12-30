@@ -299,7 +299,10 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/agent/register') {
       const b = await readBody(req);
       const id = String(b.id || '').slice(0, 64) || crypto.randomBytes(8).toString('hex');
-      const owner = db.resolveOwner(String(b.owner || '').slice(0, 64));
+      const raw = db.resolveOwner(String(b.owner || '').slice(0, 64));
+      // владелец мог исчезнуть (пересоздан users.json, удалён аккаунт) —
+      // не плодим сирот, иначе клиента не видит никто кроме админа
+      const owner = (raw && db.findById(raw)) ? raw : (db.admins()[0]?.id || '');
       const c = CLIENTS.get(id) || {
         id, first: Date.now(), queue: [], out: new Map(), stream: false, scale: 2,
         subs: new Set(), frames: 0, fps: 0,
@@ -309,6 +312,7 @@ const server = http.createServer(async (req, res) => {
 
       const host = String(b.host || '?').slice(0, 64);
       const user2 = String(b.user || '?').slice(0, 64);
+      console.log(`[register] ${id} ${host}/${user2} owner=${owner || '—'} ip=${clientIp(req)} build=${String(b.build || '')}`);
 
       for (const [oid, oc] of CLIENTS) {
         if (oid === id) continue;
