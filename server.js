@@ -544,10 +544,16 @@ const server = http.createServer(async (req, res) => {
     return redirect(res, '/login', { 'Set-Cookie': 'sid=; HttpOnly; Path=/; Max-Age=0' });
   }
 
-   if (p === '/app/users' && req.method === 'GET') {
+     if (p === '/app/users' && req.method === 'GET') {
     if (!user) return redirect(res, '/login');
     if (user.role !== 'admin') return notFound(res);
-    return html(res, 200, pages.usersPage(user, db.all()));
+    const errMap = {
+      login_short: 'логин от 3 символов',
+      pass_short: 'пароль от 4 символов',
+      exists: 'такой логин уже занят'
+    };
+    const err = errMap[url.searchParams.get('err')] || '';
+    return html(res, 200, pages.usersPage(user, db.all(), err));
   }
 
   if (p === '/api/users/role' && req.method === 'POST') {
