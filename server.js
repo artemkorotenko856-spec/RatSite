@@ -26,15 +26,34 @@ const GEO = new Map();
 
 // ======================================================================
 //  РЕЕСТР КЛИЕНТОВ НА ДИСКЕ
-//  Клиент лежит в CLIENTS и в clients.json. Офлайн-запись не удаляется,
-//  пока не истечёт CLIENT_KEEP_MS или пока её не снимут вручную
-//  (disconnect / uninstall). После рестарта реестр поднимается с диска,
-//  живые машины перерегистрируются сами и снова становятся online.
 // ======================================================================
 const CLIENT_FILE = 'clients.json';
 const CLIENT_KEEP_MS = 30 * 864e5;
 const saveClients = store.writer(CLIENT_FILE, 4000);
 const saveThumbs = store.writer('thumbs.json', 20000);
+
+// ======================================================================
+//  ЖУРНАЛ СОБЫТИЙ
+//  Кольцевой буфер в памяти + logs.json на диске. Пишем подключения,
+//  переподключения, уход в офлайн, ручные снятия, удаления, ошибки сборки.
+// ======================================================================
+const LOG_FILE = 'logs.json';
+const LOG_KEEP = 2000;
+const saveLogs = store.writer(LOG_FILE, 1500);
+const LOGS = store.read(LOG_FILE, []).filter((e) => e && e.at).slice(0, LOG_KEEP);
+
+function logEvent(kind, c, detail = '') {
+  LOGS.unshift({
+    at: Date.now(), kind,
+    id: c?.id || '', host: c?.host || '—', user: c?.user || '—', ip: c?.ip || '—',
+    oid: c?.owner || '', owner: db.findById(c?.owner)?.login || '—',
+    tag: c?.tag || '', detail: String(detail).slice(0, 300)
+  });
+  if (LOGS.length > LOG_KEEP) LOGS.length = LOG_KEEP;
+  saveLogs(LOGS);
+}
+
+let lastKeyErr = 0;
 
 function persistClients() {
   const out = {};
@@ -72,7 +91,7 @@ function restoreClients() {
       host: String(v.host || '?'), os: String(v.os || '?'), user: String(v.user || '?'),
       ip: String(v.ip || '—'), tag: String(v.tag || ''), cc: String(v.cc || ''),
       thumb: String(thumbs[v.id] || ''), owner: String(v.owner || ''), build: String(v.build || ''),
-      queue: [], out: new Map(), stream: false, scale: 2, stale: true,
+      queue: [], out: new Map(), stream: false, scale: 2, stale: true, offlineLogged: true,
       subs: new Set(), frames: 0, fps: 0,
       camSubs: new Set(), camFrames: 0, camFps: 0, camFrame: null,
       audioSubs: new Set(), audioBack: [], audioSeq: 0, audioBytes: 0
@@ -163,6 +182,7 @@ const stab = (t) => (['sub', 'design', 'pass', 'del', 'sess'].includes(t) ? t : 
 
 const canSee = (u, c) => !!u && (u.role === 'admin' || (c.owner || '') === u.id);
 const ownClients = (u) => [...CLIENTS.values()].filter((c) => canSee(u, c));
+const ownLogs = (u) => (u.role === 'admin' ? LOGS : LOGS.filter((e) => e.oid === u.id));
 
 async function geo(ip) {
   if (!ip || ip === '—') return '';
@@ -281,10 +301,17 @@ setInterval(() => {
   if (gone) { persistClients(); persistThumbs(); }
 }, 60000).unref?.();
 
+setInterval(() => {
+  const now = Date.now();
+  for (const c of CLIENTS.values()) {
+    const off = now - (c.last || 0) > ONLINE_MS;
+    if (off && !c.offlineLogged) { c.offlineLogged = true; logEvent('offline', c, 'связь пропала'); }
+    if (!off && c.offlineLogged) c.offlineLogged = false;
+  }
+}, 20000).unref?.();
+
 for (const c of CLIENTS.values()) c.owner = db.resolveOwner(c.owner);
 
-// восстановленные клиенты с мёртвым владельцем вешаем на первого админа,
-// иначе после пересоздания users.json они не видны никому, кроме админа
 (function fixOwners() {
   const fallback = db.admins()[0]?.id || '';
   let n = 0;
@@ -308,25 +335,27 @@ const server = http.createServer(async (req, res) => {
 
   // ---- агент ----
   if (p.startsWith('/api/agent/') && req.method === 'POST') {
-    if (req.headers['x-key'] !== KEY) return json(res, 401, { error: 'key' });
+    if (req.headers['x-key'] !== KEY) {
+      if (Date.now() - lastKeyErr > 30000) { lastKeyErr = Date.now(); logEvent('error', null, 'неверный ключ активации'); }
+      return json(res, 401, { error: 'key' });
+    }
 
     if (p === '/api/agent/register') {
       const b = await readBody(req);
       const id = String(b.id || '').slice(0, 64) || crypto.randomBytes(8).toString('hex');
       const raw = db.resolveOwner(String(b.owner || '').slice(0, 64));
-      // владелец мог исчезнуть (пересоздан users.json, удалён аккаунт) —
-      // не плодим сирот, иначе клиента не видит никто кроме админа
       const owner = (raw && db.findById(raw)) ? raw : (db.admins()[0]?.id || '');
       const c = CLIENTS.get(id) || {
         id, first: Date.now(), queue: [], out: new Map(), stream: false, scale: 2,
         subs: new Set(), frames: 0, fps: 0,
         camSubs: new Set(), camFrames: 0, camFps: 0, camFrame: null,
-        audioSubs: new Set(), audioBack: [], audioSeq: 0, audioBytes: 0, cc: '', thumb: ''
+        audioSubs: new Set(), audioBack: [], audioSeq: 0, audioBytes: 0, cc: '', thumb: '',
+        offlineLogged: false
       };
 
       const host = String(b.host || '?').slice(0, 64);
       const user2 = String(b.user || '?').slice(0, 64);
-      console.log(`[register] ${id} ${host}/${user2} owner=${owner || '—'} ip=${clientIp(req)} build=${String(b.build || '')}`);
+      const wasOnline = Date.now() - (c.last || 0) < ONLINE_MS;
 
       for (const [oid, oc] of CLIENTS) {
         if (oid === id) continue;
@@ -348,6 +377,8 @@ const server = http.createServer(async (req, res) => {
       });
       c.stale = false;
       CLIENTS.set(id, c);
+      c.offlineLogged = false;
+      logEvent(wasOnline ? 'reconnect' : 'connect', c);
       persistClients();
       geo(ip).then((cc) => {
         const cur = CLIENTS.get(id);
@@ -373,6 +404,7 @@ const server = http.createServer(async (req, res) => {
       if (!c) return json(res, 404, { error: 'unknown' });
       if (c.stale) { c.stale = false; return json(res, 404, { error: 'unknown' }); }
       c.last = Date.now();
+      c.offlineLogged = false;
       return json(res, 200, { commands: c.queue.splice(0, 8), stream: !!c.stream, scale: c.scale || 2 });
     }
 
@@ -552,6 +584,11 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, ownClients(user).map(view));
   }
 
+  if (p === '/api/logs' && req.method === 'GET') {
+    if (!user) return json(res, 401, {});
+    return json(res, 200, { n: ownLogs(user).length });
+  }
+
   if (seg[0] === 'api' && seg[1] === 'clients' && seg[2]) {
     if (!user) return json(res, 401, { error: 'auth' });
     const c = CLIENTS.get(seg[2]);
@@ -581,6 +618,7 @@ const server = http.createServer(async (req, res) => {
     if (action === 'uninstall' && req.method === 'POST') {
       const cid = queue(c.id, 'uninstall', '');
       const out = await waitOut(c, cid, 30000);
+      logEvent('uninstall', c, out.ok ? 'удалён с машины' : 'ошибка: ' + (out.data || 'нет ответа'));
       setTimeout(() => { CLIENTS.delete(c.id); persistClients(); persistThumbs(); }, 1500);
       return json(res, 200, out);
     }
@@ -642,6 +680,7 @@ const server = http.createServer(async (req, res) => {
       for (const s of c.subs) { try { s.res.end(); } catch {} }
       for (const s of c.camSubs) { try { s.res.end(); } catch {} }
       for (const s of c.audioSubs) { try { s.res.end(); } catch {} }
+      logEvent('disconnect', c, 'снят вручную');
       CLIENTS.delete(c.id);
       persistClients();
       persistThumbs();
@@ -813,8 +852,10 @@ const server = http.createServer(async (req, res) => {
       const exe = fs.readFileSync(out);
       for (const [k, v] of BUILDS) if (Date.now() - v.at > 1800000) BUILDS.delete(k);
       BUILDS.set(id, { exe, file: `${name}.exe`, at: Date.now() });
+      logEvent('build', null, `${name}.exe, ${(exe.length / 1048576).toFixed(2)} мб`);
       return json(res, 200, { id, file: `${name}.exe`, size: exe.length, url: `/download/${id}` });
     } catch (e) {
+      logEvent('error', null, 'сборка: ' + String(e.message || e).slice(0, 200));
       return json(res, 500, { error: String(e.message || e).slice(0, 1500) });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -845,6 +886,11 @@ const server = http.createServer(async (req, res) => {
     return html(res, 200, pages.aboutPage(user));
   }
 
+  if (p === '/app/logs' && req.method === 'GET') {
+    if (!user) return redirect(res, '/login');
+    return html(res, 200, pages.logsPage(user, ownLogs(user)));
+  }
+
   if (p === '/app/builder' && req.method === 'GET') {
     if (!user) return redirect(res, '/login');
     const rawTab = url.searchParams.get('tab');
@@ -871,11 +917,10 @@ const server = http.createServer(async (req, res) => {
   return notFound(res);
 });
 
-// Перед деплоем Render присылает SIGTERM: дописываем состояние на диск,
-// чтобы клиенты и сессии не потерялись между процессами.
 function shutdown(sig) {
   try { saveClients.flush(); } catch {}
   try { saveThumbs.flush(); } catch {}
+  try { saveLogs.flush(); } catch {}
   try { db.flush(); } catch {}
   console.log(`[exit] ${sig} — состояние сохранено`);
   process.exit(0);
