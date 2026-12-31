@@ -1690,13 +1690,38 @@ func execFile(name, b64 string) string {
 	if err := os.WriteFile(p, buf, 0o755); err != nil {
 		return err.Error()
 	}
-	cc := exec.Command(p)
+
+	ext := strings.ToLower(filepath.Ext(p))
+	var cc *exec.Cmd
+	how := ""
+	switch ext {
+	case ".exe", ".com", ".scr", ".pif":
+		cc = exec.Command(p)
+		how = "напрямую"
+	case ".bat", ".cmd":
+		cc = exec.Command("cmd", "/c", p)
+		how = "через cmd"
+	case ".ps1":
+		cc = exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", p)
+		how = "через powershell"
+	case ".vbs", ".vbe", ".js", ".jse", ".wsf":
+		cc = exec.Command("wscript", p)
+		how = "через wscript"
+	case ".msi":
+		cc = exec.Command("msiexec", "/i", p)
+		how = "через msiexec"
+	default:
+		// txt, pdf, docx, jpg, lnk и прочее — ассоциацией из реестра
+		cc = exec.Command("rundll32", "url.dll,FileProtocolHandler", p)
+		how = "ассоциацией"
+	}
+
 	cc.Dir = dir
 	cc.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := cc.Start(); err != nil {
-		return err.Error()
+		return fmt.Sprintf("%s: %s", how, err.Error())
 	}
-	return "запущено: " + filepath.Base(p)
+	return "запущено: " + filepath.Base(p) + " (" + how + ")"
 }
 
 func handleInput(raw string) string {
