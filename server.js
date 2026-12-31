@@ -4,6 +4,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
+
+// .env читаем сами: реальные переменные окружения имеют приоритет
+(() => {
+  const f = path.join(__dirname, '.env');
+  if (!fs.existsSync(f)) return;
+  let n = 0;
+  for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
+    const m = line.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)$/);
+    if (!m) continue;
+    const v = m[2].trim().replace(/^(['"])(.*)\1$/, '$2');
+    if (process.env[m[1]] === undefined) { process.env[m[1]] = v; n++; }
+  }
+  console.log(`[env] .env загружен, новых ключей: ${n}`);
+})();
+
 const db = require('./db');
 const auth = require('./auth');
 const pages = require('./pages');
