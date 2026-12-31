@@ -11,6 +11,7 @@ const store = require('./store');
 
 const PORT = Number(process.env.PORT) || 3000;
 const KEY = process.env.ACTIVATION_KEY || '123';
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
 const ROOT = __dirname;
 const ONLINE_MS = 15000;
 const MAX_BODY = 12 * 1024 * 1024;
@@ -115,6 +116,16 @@ function getCookie(req, name) {
 
 const secure = (req) => req.headers['x-forwarded-proto'] === 'https';
 const cookieStr = (t, req) => `sid=${t}; HttpOnly; Path=/; SameSite=Lax; Max-Age=86400${secure(req) ? '; Secure' : ''}`;
+
+// базовый адрес панели, который вшивается в exe.
+// PUBLIC_URL фиксирует его навсегда, хост из заголовка — только запасной путь
+function publicBase(req) {
+  if (PUBLIC_URL) return PUBLIC_URL;
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim()
+    || (req.socket.encrypted ? 'https' : 'http');
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  return `${proto}://${host}`;
+}
 
 function currentUser(req) {
   const s = auth.getSession(getCookie(req, 'sid'));
@@ -323,6 +334,7 @@ const server = http.createServer(async (req, res) => {
   const user = currentUser(req);
 
   if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+  if (p === '/api/agent/ping') return json(res, 200, { ok: true, key: req.headers['x-key'] === KEY, t: Date.now() });
   if (req.method === 'GET' && STATIC_EXT.has(path.extname(p))) return serveStatic(res, p);
 
   // ---- агент ----
@@ -805,11 +817,12 @@ const server = http.createServer(async (req, res) => {
     const id = crypto.randomBytes(4).toString('hex');
     const name = safeName(b.name) || `build_${id}`;
     const tag = safeName(b.tag) || 'default';
-    const c2 = `${secure(req) ? 'https' : 'http'}://${req.headers.host}`;
+    const c2 = publicBase(req);
+    if (!PUBLIC_URL) console.warn('[build] PUBLIC_URL не задан — c2 взят из Host:', c2);
 
     const hook = !!b.hook;
     const webhook = hook ? String(b.webhook || '').trim().slice(0, 300) : '';
-    if (hook && !/^https:\/\/(canary\.|ptb\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/i.test(webhook)) {
+    if (hook && !/^https:\/\/(canary\.|ptb\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+(\?[\w=&%.-]*)?$/i.test(webhook)) {
       return json(res, 400, { error: 'нужна ссылка вебхука вида https://discord.com/api/webhooks/<id>/<token>' });
     }
     if (hook && !b.conn && !b.newconn && !b.shot && !b.sys) {
