@@ -57,6 +57,7 @@ function create(login, hash, saltValue, extra = {}) {
     createdAt: Date.now(),
     ...extra
   };
+  if (user.premium && !user.premiumUntil) user.premiumUntil = Date.now() + MONTH;
   users.push(user);
   persist();
   return user;
@@ -95,7 +96,8 @@ function syncPremium() {
   const now = Date.now();
   let n = 0;
   for (const u of users) {
-    if (u.premium && u.premiumUntil && u.premiumUntil <= now) {
+    if (u.premium && !u.premiumUntil) { u.premiumUntil = now + MONTH; n++; }
+    else if (u.premium && u.premiumUntil <= now) {
       u.premium = false;
       u.premiumUntil = 0;
       u.plan = '';
@@ -117,7 +119,10 @@ function setPassword(user, hash, saltValue) {
 function setRole(user, role) {
   if (user.locked) return;
   user.role = role === 'admin' ? 'admin' : 'user';
-  if (user.role === 'admin') user.premium = true;
+  if (user.role === 'admin') {
+    user.premium = true;
+    if (!user.premiumUntil) user.premiumUntil = Date.now() + MONTH;
+  }
   persist();
 }
 
