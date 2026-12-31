@@ -5,6 +5,7 @@ const auth = require('./auth');
 
 const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
+const MONTH = 30 * 864e5;
 
 let users = store.read('users.json', []).filter((u) => u && u.id && u.login);
 let aliases = store.read('owners.json', {});
@@ -38,8 +39,8 @@ function findById(id) {
 }
 
 function all() {
-  return users.map(({ id, login, role, premium, locked, createdAt }) =>
-    ({ id, login, role, premium: !!premium, locked: !!locked, createdAt }));
+  return users.map(({ id, login, role, premium, premiumUntil, plan, locked, createdAt }) =>
+    ({ id, login, role, premium: !!premium, premiumUntil: premiumUntil || 0, plan: plan || '', locked: !!locked, createdAt }));
 }
 
 function admins() {
@@ -50,7 +51,8 @@ function create(login, hash, saltValue, extra = {}) {
   const user = {
     id: crypto.randomBytes(8).toString('hex'),
     login, hash, salt: saltValue,
-    premium: false, role: 'user',
+    premium: false, premiumUntil: 0, plan: '',
+    role: 'user',
     accent: '#8a8a8a', snow: true,
     createdAt: Date.now(),
     ...extra
@@ -60,8 +62,49 @@ function create(login, hash, saltValue, extra = {}) {
   return user;
 }
 
-function activate(user) { user.premium = true; persist(); }
-function setPremium(user, on) { user.premium = !!on; persist(); }
+function setPremiumUntil(user, until) {
+  user.premiumUntil = Number(until) || 0;
+  user.premium = user.premiumUntil > Date.now();
+  if (!user.premium) { user.premiumUntil = 0; user.plan = ''; }
+  persist();
+}
+
+function setPlan(user, plan) {
+  user.plan = String(plan || '').slice(0, 12);
+  persist();
+}
+
+function activate(user) {
+  setPremiumUntil(user, Math.max(Date.now(), user.premiumUntil || 0) + MONTH);
+  setPlan(user, 'start');
+}
+
+function setPremium(user, on) {
+  if (on) {
+    setPremiumUntil(user, Math.max(Date.now(), user.premiumUntil || 0) + MONTH);
+    setPlan(user, user.plan || 'start');
+  } else {
+    user.premium = false;
+    user.premiumUntil = 0;
+    user.plan = '';
+    persist();
+  }
+}
+
+function syncPremium() {
+  const now = Date.now();
+  let n = 0;
+  for (const u of users) {
+    if (u.premium && u.premiumUntil && u.premiumUntil <= now) {
+      u.premium = false;
+      u.premiumUntil = 0;
+      u.plan = '';
+      n++;
+    }
+  }
+  if (n) persist();
+}
+
 function setAccent(user, color) { user.accent = color; persist(); }
 function setSnow(user, on) { user.snow = !!on; persist(); }
 
@@ -106,8 +149,9 @@ function ensureAccounts() {
 function flush() { save.flush(); saveAliases.flush(); }
 
 ensureAccounts();
+syncPremium();
 
 module.exports = {
-  findByLogin, findById, all, admins, create, activate, setPremium,
-  setAccent, setSnow, setPassword, setRole, remove, resolveOwner, aliasOwner, flush
+  findByLogin, findById, all, admins, create, activate, setPremium, setPremiumUntil, setPlan,
+  syncPremium, setAccent, setSnow, setPassword, setRole, remove, resolveOwner, aliasOwner, flush
 };
