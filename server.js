@@ -8,6 +8,7 @@ const db = require('./db');
 const auth = require('./auth');
 const pages = require('./pages');
 const store = require('./store');
+const payments = require('./payments');
 
 const PORT = Number(process.env.PORT) || 3000;
 const KEY = process.env.ACTIVATION_KEY || '123';
@@ -117,8 +118,6 @@ function getCookie(req, name) {
 const secure = (req) => req.headers['x-forwarded-proto'] === 'https';
 const cookieStr = (t, req) => `sid=${t}; HttpOnly; Path=/; SameSite=Lax; Max-Age=86400${secure(req) ? '; Secure' : ''}`;
 
-// базовый адрес панели, который вшивается в exe.
-// PUBLIC_URL фиксирует его навсегда, хост из заголовка — только запасной путь
 function publicBase(req) {
   if (PUBLIC_URL) return PUBLIC_URL;
   const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim()
@@ -313,6 +312,10 @@ setInterval(() => {
   }
 }, 20000).unref?.();
 
+setInterval(() => db.syncPremium(), 60000).unref?.();
+setInterval(() => payments.poll(), 15000).unref?.();
+db.syncPremium();
+
 for (const c of CLIENTS.values()) c.owner = db.resolveOwner(c.owner);
 
 (function fixOwners() {
@@ -474,7 +477,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ---- панель ----
-  if (p === '/' && req.method === 'GET') return redirect(res, user ? '/app/about' : '/login');
+  if (p === '/' && req.method === 'GET') return redirect(res, user ? '/app/shop' : '/login');
 
   if (p === '/login' && req.method === 'GET') return html(res, 200, pages.authPage());
   if (p === '/register' && req.method === 'GET') return redirect(res, '/login');
@@ -485,13 +488,45 @@ const server = http.createServer(async (req, res) => {
     if (!found || !auth.verify(String(password), found)) {
       return html(res, 401, pages.authPage('неверный логин или пароль'));
     }
-    return redirect(res, '/app/about', { 'Set-Cookie': cookieStr(auth.createSession(found.id), req) });
+    return redirect(res, '/app/shop', { 'Set-Cookie': cookieStr(auth.createSession(found.id), req) });
   }
 
   if (p === '/api/logout' && req.method === 'POST') {
     auth.destroy(getCookie(req, 'sid'));
     return redirect(res, '/login', { 'Set-Cookie': 'sid=; HttpOnly; Path=/; Max-Age=0' });
   }
+
+  // ---- магазин и оплата ----
+  if (p === '/app/shop' && req.method === 'GET') {
+    if (!user) return redirect(res, '/login');
+    return html(res, 200, pages.shopPage(user, payments.plans(), url.searchParams.get('err') || '', payments.enabled()));
+  }
+
+  if (p === '/api/shop/buy' && req.method === 'POST') {
+    if (!user) return redirect(res, '/login');
+    const b = await readBody(req);
+    try {
+      const o = await payments.create(user, String(b.plan || 'start'));
+      return redirect(res, o.url);
+    } catch (e) {
+      return redirect(res, '/app/shop?err=' + encodeURIComponent(String(e.message || e).slice(0, 160)));
+    }
+  }
+
+  if (p === '/api/shop/status' && req.method === 'GET') {
+    if (!user) return json(res, 401, {});
+    if (payments.lastStatus(user) === 'new') await payments.checkUser(user);
+    return json(res, 200, { status: payments.lastStatus(user), premium: !!user.premium });
+  }
+
+  if (p === '/api/pay/check' && req.method === 'POST') {
+    if (!user) return redirect(res, '/login');
+    await payments.checkUser(user);
+    return redirect(res, '/app/settings?tab=sub');
+  }
+
+  if (p === '/success' && req.method === 'GET') return redirect(res, '/app/shop');
+  if (p === '/fail' && req.method === 'GET') return redirect(res, '/app/shop?err=' + encodeURIComponent('оплата не прошла'));
 
   if (p === '/api/activate' && req.method === 'POST') {
     if (!user) return redirect(res, '/login');
@@ -501,7 +536,7 @@ const server = http.createServer(async (req, res) => {
       return html(res, 400, pages.settingsPage(user, accentOf(user), snowOf(user), 'ключ не подошёл', '', t));
     }
     db.activate(user);
-    return redirect(res, '/app/about');
+    return redirect(res, '/app/shop');
   }
 
   if (p === '/api/accent' && req.method === 'POST') {
