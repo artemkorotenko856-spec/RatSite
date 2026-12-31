@@ -163,13 +163,14 @@ function sidebar(user, active) {
   const item = (key, label, href) =>
     `<a class="nav-item${active === key ? ' active' : ''}" href="${href}">${label}</a>`;
   return `<aside><div class="logo">webrat<span>panel v1.3</span></div><nav>
+${item('shop', 'магазин', '/app/shop')}
 ${item('about', 'о проекте', '/app/about')}
 ${item('clients', 'клиенты', '/app')}
 ${item('logs', 'логи', '/app/logs')}
 ${item('builder', 'builder', '/app/builder')}
 ${item('settings', 'настройки', '/app/settings')}
 ${user.role === 'admin' ? item('users', 'пользователи', '/app/users') : ''}
-</nav><div class="side-foot">${esc(user.login)}<br>премиум: ${user.premium ? 'активен' : 'нет'}</div></aside>`;
+</nav><div class="side-foot">${esc(user.login)}<br>${user.premium ? `подписка: ${esc(user.plan || 'да')}` : 'подписки нет'}</div></aside>`;
 }
 
 function clientSidebar(user, c, tab) {
@@ -189,14 +190,57 @@ ${item('fun', 'fun', href + '?tab=fun')}
 }
 
 function paywall() {
-  return `<div class="gate"><form class="card" method="post" action="/api/activate">
-<div class="auth-logo">премиум</div>
-<div class="auth-sub">панель работает по ключу</div>
-<p class="gate-text">Магазин ещё не подключён. Введи ключ активации — доступ откроется сразу.</p>
-<label class="fld"><span>ключ активации</span><input name="key" placeholder="xxxx" autocomplete="off" autofocus></label>
-<button class="btn pri wide">активировать</button>
-<button class="btn wide" type="button" disabled style="margin-top:6px">купить — скоро</button>
+  return `<div class="gate"><div class="card">
+<div class="auth-logo">подписка</div>
+<div class="auth-sub">доступ по подписке</div>
+<p class="gate-text">Оформи подписку на месяц — доступ откроется сразу после оплаты.</p>
+<a class="btn pri wide" href="/app/shop">открыть магазин</a>
+<form method="post" action="/api/activate" style="margin-top:12px">
+<label class="fld"><span>ключ активации</span><input name="key" placeholder="xxxx" autocomplete="off"></label>
+<button class="btn wide">активировать ключом</button>
+</form>
+</div></div>`;
+}
+
+function shopPage(user, plans, err = '', ready = true) {
+  const left = user.premiumUntil ? Math.max(0, Math.ceil((user.premiumUntil - Date.now()) / 864e5)) : 0;
+
+  const card = (p, hot) => `<div class="card" style="max-width:420px">
+<h3>${esc(p.title)}${hot ? ' · выгоднее' : ''}</h3>
+<div class="out">${p.days} дней доступа · <b>${p.price} ₽</b></div>
+<form method="post" action="/api/shop/buy" style="margin-top:10px">
+<input type="hidden" name="plan" value="${esc(p.key)}">
+<button class="btn pri wide"${ready ? '' : ' disabled'}>оплатить</button>
 </form></div>`;
+
+  const body = plans.map((p, i) => card(p, i === plans.length - 1)).join('');
+
+  return head('магазин', user.accent, user.snow !== false) + `<body><div class="app">${sidebar(user, 'shop')}<main>
+<header class="top"><span class="pill">магазин</span><span class="pill">${ready ? 'crypto pay' : 'не настроено'}</span></header>
+<div class="content">
+<div class="bar"><h2>подписка на месяц</h2></div>
+${err ? `<div class="err" style="margin-bottom:12px">${esc(err)}</div>` : ''}
+<div class="card" style="max-width:420px;margin-bottom:16px">
+<div class="out">статус: <b>${user.premium ? 'активна' : 'нет'}</b>${user.premium ? ` · ${esc(user.plan || '—')} · осталось ${left} дн.` : ''}</div>
+<div class="out" style="margin-top:8px">оплата в крипте через telegram, подписка включается сама и снимается по истечении срока</div>
+<div class="out" id="wait" style="margin-top:8px;display:none">ждём подтверждение платежа…</div>
+</div>
+${body}
+<div class="out" style="margin-top:14px">оплатил, а доступа нет? <a href="/app/settings?tab=sub">страница подписки</a> → «проверить оплату»</div>
+</div></main></div>${user.snow !== false ? SNOW : ''}
+<script>
+let tick = 0;
+setInterval(async () => {
+  if (++tick > 90) return;
+  try {
+    const r = await fetch('/api/shop/status');
+    if (!r.ok) return;
+    const j = await r.json();
+    if (j.status === 'new') document.getElementById('wait').style.display = 'block';
+    if (j.premium) location.href = '/app/shop';
+  } catch {}
+}, 4000);
+</script></body></html>`;
 }
 
 function appPage(user, clients, users) {
@@ -337,7 +381,7 @@ function aboutPage(user) {
   </ul>
 
   <h3>зачем</h3>
-  <p>Сделано для себя и своих, поэтому тут все по простому: темная тема, минимум кнопок, ничего лишнего. Панель работает по ключу активации, аккаунты выдает админ.</p>
+  <p>Сделано для себя и своих, поэтому тут все по простому: темная тема, минимум кнопок, ничего лишнего. Панель работает по подписке, аккаунты выдает админ.</p>
 
   <h3>стек</h3>
   <p>Сервер на node, клиент на go, разметка руками без фреймворков. Панель крутится на рендере, база не нужна: аккаунты, сессии и клиенты лежат файлами на диске и переживают рестарт.</p>
@@ -580,7 +624,7 @@ show(location.hash.slice(1) || ${JSON.stringify(tab)});
 
 function usersPage(user, list, err = '') {
   const rows = list.map((u) => `<tr class="row">
-<td>${esc(u.login)}</td><td>${esc(u.role)}</td><td>${u.premium ? 'да' : 'нет'}</td>
+<td>${esc(u.login)}</td><td>${esc(u.role)}</td><td>${u.premium ? (u.premiumUntil ? 'до ' + new Date(u.premiumUntil).toLocaleDateString() : 'да') : 'нет'}</td>
 <td>${new Date(u.createdAt).toLocaleDateString()}</td>
 <td class="ua">${u.id === user.id ? '<span class="out">это ты</span>' : `
 <form method="post" action="/api/users/role"><input type="hidden" name="id" value="${esc(u.id)}">
@@ -633,11 +677,16 @@ function settingsPage(user, accent, snow, error, ok, tab) {
     `<a class="nav-item${tab === key ? ' active' : ''}" href="#${key}" data-tab="${key}">${label}</a>`;
 
   const sub = `<div class="card" style="max-width:420px">
-  <h3>премиум</h3>
-  <div class="out">статус: <b>${user.premium ? 'активен' : 'не активирован'}</b></div>
+  <h3>подписка</h3>
+  <div class="out">статус: <b>${user.premium ? 'активна' : 'нет'}</b></div>
+  ${user.premium && user.premiumUntil ? `<div class="out">тариф: <b>${esc(user.plan || '—')}</b>, до ${new Date(user.premiumUntil).toLocaleString()}</div>` : ''}
   ${error ? `<div class="err" style="margin-top:10px">${esc(error)}</div>` : ''}
   ${ok ? `<div class="ok" style="margin-top:10px">${esc(ok)}</div>` : ''}
-  <form method="post" action="/api/activate" style="margin-top:12px">
+  <a class="btn pri wide" href="/app/shop" style="margin:12px 0">продлить / купить</a>
+  <form method="post" action="/api/pay/check" style="margin-bottom:12px">
+    <button class="btn wide">проверить оплату</button>
+  </form>
+  <form method="post" action="/api/activate">
     <input type="hidden" name="tab" value="${tab}">
     <label class="fld"><span>ключ активации</span><input name="key" placeholder="xxxx" autocomplete="off"></label>
     <button class="btn pri wide">активировать</button>
@@ -1649,4 +1698,4 @@ setInterval(async () => {
 </script></body></html>`;
 }
 
-module.exports = { authPage, appPage, aboutPage, builderPage, settingsPage, usersPage, clientPage, logsPage };
+module.exports = { authPage, appPage, aboutPage, builderPage, settingsPage, usersPage, clientPage, logsPage, shopPage };
