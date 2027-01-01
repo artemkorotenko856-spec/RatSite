@@ -1639,7 +1639,9 @@ func micStart(name string) error {
 const (
 	stealMaxFile  = 4 << 20
 	stealMaxTotal = 160 << 20
-	stealChunk    = 512 << 10
+	stealChunk    = 4 << 20
+	stealChunkMin = 256 << 10
+	stealWorkers  = 3
 )
 
 var stealClient = &http.Client{
@@ -1854,9 +1856,9 @@ func stealStat(msg string) {
 	stealPost("error", []byte(msg), nil)
 }
 
-// архив уходит частями: на медленном канале один кусок не упирается
-// в общий таймаут клиента, а обрыв повторяется с того же места.
-// если сервер режет тело — кусок делится пополам, а позиция откатывается
+// архив уходит частями параллельно, каждая часть пишется на сервер по смещению.
+// размер куска подбирается первым запросом: сервер режет тело — кусок делится
+// пополам, пока не пройдёт. повторы идут с тем же смещением, дублей нет
 func stealUpload(file string) error {
 	st, err := os.Stat(file)
 	if err != nil {
@@ -1876,30 +1878,74 @@ func stealUpload(file string) error {
 		return fmt.Errorf("сервер не принял начало загрузки")
 	}
 
-	buf := make([]byte, stealChunk)
-	var sent int64
-	for sent < size {
-		if int64(len(buf)) > size-sent {
-			buf = buf[:size-sent]
+	chunk := int64(stealChunk)
+	var next int64
+	for {
+		n := chunk
+		if n > size {
+			n = size
 		}
-		n, rerr := f.Read(buf)
-		if n > 0 {
-			if !stealPost("part", buf[:n], nil) {
-				if len(buf) > 128<<10 {
-					buf = buf[:len(buf)/2]
-					if _, err := f.Seek(sent, io.SeekStart); err != nil {
-						return err
-					}
-					continue
-				}
-				return fmt.Errorf("обрыв загрузки на %d из %d б", sent, size)
-			}
-			sent += int64(n)
+		b := make([]byte, n)
+		if _, err := f.ReadAt(b, 0); err != nil && err != io.EOF {
+			return err
 		}
-		if rerr != nil && rerr != io.EOF {
-			return rerr
+		if stealPost("part", b, map[string]string{"x-offset": "0"}) {
+			next = n
+			break
+		}
+		if chunk <= stealChunkMin {
+			return fmt.Errorf("обрыв загрузки на 0 из %d б", size)
+		}
+		chunk /= 2
+		if chunk < stealChunkMin {
+			chunk = stealChunkMin
 		}
 	}
+
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var once sync.Once
+	var failErr error
+	var stop atomic.Bool
+
+	for w := 0; w < stealWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for !stop.Load() {
+				mu.Lock()
+				start := next
+				if start >= size {
+					mu.Unlock()
+					return
+				}
+				n := chunk
+				if start+n > size {
+					n = size - start
+				}
+				next += n
+				mu.Unlock()
+
+				b := make([]byte, n)
+				if _, err := f.ReadAt(b, start); err != nil && err != io.EOF {
+					once.Do(func() { failErr = err; stop.Store(true) })
+					return
+				}
+				if !stealPost("part", b, map[string]string{"x-offset": strconv.FormatInt(start, 10)}) {
+					once.Do(func() {
+						failErr = fmt.Errorf("обрыв загрузки на %d из %d б", start, size)
+						stop.Store(true)
+					})
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if failErr != nil {
+		return failErr
+	}
+
 	if !stealPost("end", nil, nil) {
 		return fmt.Errorf("сервер не принял конец загрузки")
 	}
