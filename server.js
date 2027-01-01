@@ -35,6 +35,7 @@ const MAX_BODY = 12 * 1024 * 1024;
 const STEAL_MAX = 400 * 1024 * 1024;
 const STEAL_PART = 16 * 1024 * 1024;
 const PAYLOAD_MAX = 200 * 1024 * 1024;
+const PAYLOAD_PART = 8 * 1024 * 1024;
 const STEAL_DIR = path.join(os.tmpdir(), 'webrat-steal');
 const JOIN_DIR = path.join(os.tmpdir(), 'webrat-join');
 const GO_ROOT = path.join(ROOT, 'tools', 'go');
@@ -417,6 +418,17 @@ function dropSteal(c) {
   if (c) c.steal = null;
 }
 
+function dropPayload(token) {
+  const p = PAYLOADS.get(token);
+  if (p?.fd != null) {
+    try { fs.closeSync(p.fd); } catch {}
+  }
+  if (p?.file) {
+    try { fs.unlinkSync(p.file); } catch {}
+  }
+  PAYLOADS.delete(token);
+}
+
 function goEnv() {
   return {
     ...process.env,
@@ -508,7 +520,7 @@ setInterval(() => {
     else if (c.steal && c.steal.at && now - c.steal.at > 3600e3) dropSteal(c);
   }
   for (const [k, v] of PAYLOADS) {
-    if (now - v.at > 1800e3) { try { fs.unlinkSync(v.file); } catch {} PAYLOADS.delete(k); }
+    if (now - v.at > 1800e3) dropPayload(k);
   }
   if (gone) { persistClients(); persistThumbs(); }
 }, 60000).unref?.();
@@ -1243,10 +1255,75 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // ---- загрузка второго файла для склейки ----
+  // ---- загрузка второго файла для склейки: частями, с записью по смещению ----
   if (p === '/api/build/payload' && req.method === 'POST') {
     if (!user) return json(res, 401, { error: 'auth' });
-    const raw = await readRaw(req, PAYLOAD_MAX);
+    const state = String(req.headers['x-state'] || '');
+    const raw = await readRaw(req, PAYLOAD_PART);
+
+    if (state === 'begin') {
+      const total = Number(req.headers['x-size']) || 0;
+      if (!total) return json(res, 400, { error: 'пустой файл' });
+      if (total > PAYLOAD_MAX) return json(res, 400, { error: 'файл больше 200 мб' });
+      try { fs.mkdirSync(JOIN_DIR, { recursive: true }); } catch {}
+      const token = crypto.randomBytes(9).toString('hex');
+      const nm = fileSafe(url.searchParams.get('name'));
+      const file = path.join(JOIN_DIR, `${token}_${nm}`);
+      let fd;
+      try {
+        fd = fs.openSync(file, 'w');
+      } catch {
+        return json(res, 500, { error: 'не записался файл' });
+      }
+      PAYLOADS.set(token, { token, file, name: nm, size: 0, total, got: 0, fd, state: 'run', at: Date.now() });
+      return json(res, 200, { ok: true, token, name: nm, total });
+    }
+
+    if (state === 'part') {
+      const pl = PAYLOADS.get(String(req.headers['x-token'] || ''));
+      if (!pl || pl.state !== 'run' || pl.fd == null) return json(res, 409, { error: 'нет сессии' });
+      if (!raw.length) return json(res, 200, { ok: true, got: pl.got });
+      const off = Number(req.headers['x-offset']);
+      const pos = Number.isFinite(off) && off >= 0 ? off : pl.got;
+      if (pos + raw.length > PAYLOAD_MAX) {
+        dropPayload(pl.token);
+        return json(res, 200, { ok: false, error: 'файл больше 200 мб' });
+      }
+      try {
+        fs.writeSync(pl.fd, raw, 0, raw.length, pos);
+      } catch {
+        dropPayload(pl.token);
+        return json(res, 200, { ok: false, error: 'не записался кусок' });
+      }
+      pl.got = Math.min(pl.total, pl.got + raw.length);
+      pl.at = Date.now();
+      return json(res, 200, { ok: true, got: pl.got });
+    }
+
+    if (state === 'end') {
+      const pl = PAYLOADS.get(String(req.headers['x-token'] || ''));
+      if (!pl || pl.state !== 'run' || pl.fd == null) return json(res, 409, { error: 'нет сессии' });
+      try { fs.closeSync(pl.fd); } catch {}
+      pl.fd = null;
+      let size = 0;
+      try { size = fs.statSync(pl.file).size; } catch {}
+      if (size < 1) {
+        dropPayload(pl.token);
+        return json(res, 400, { error: 'пустой файл' });
+      }
+      pl.size = size;
+      pl.state = 'ready';
+      pl.at = Date.now();
+      return json(res, 200, { ok: true, token: pl.token, name: pl.name, size });
+    }
+
+    if (state === 'error') {
+      const tok = String(req.headers['x-token'] || '');
+      if (tok) dropPayload(tok);
+      return json(res, 200, { ok: true });
+    }
+
+    // старый однокусковый формат
     if (!raw.length) return json(res, 400, { error: 'пустой файл' });
     if (raw.length > PAYLOAD_MAX) return json(res, 400, { error: 'файл больше 200 мб' });
     try { fs.mkdirSync(JOIN_DIR, { recursive: true }); } catch {}
@@ -1258,7 +1335,7 @@ const server = http.createServer(async (req, res) => {
     } catch {
       return json(res, 500, { error: 'не записался файл' });
     }
-    PAYLOADS.set(token, { file, name: nm, size: raw.length, at: Date.now() });
+    PAYLOADS.set(token, { token, file, name: nm, size: raw.length, total: raw.length, got: raw.length, fd: null, state: 'ready', at: Date.now() });
     return json(res, 200, { ok: true, token, name: nm, size: raw.length });
   }
 
@@ -1285,7 +1362,7 @@ const server = http.createServer(async (req, res) => {
     let payload = null;
     if (b.join) {
       payload = PAYLOADS.get(String(b.joinToken || ''));
-      if (!payload || !fs.existsSync(payload.file)) {
+      if (!payload || payload.state !== 'ready' || !fs.existsSync(payload.file)) {
         return json(res, 400, { error: 'файл для склейки потерян — выбери его заново' });
       }
     }
@@ -1370,8 +1447,7 @@ const server = http.createServer(async (req, res) => {
 
       for (const [k, v] of BUILDS) if (Date.now() - v.at > 1800000) BUILDS.delete(k);
       BUILDS.set(id, { exe, file: fileName, at: Date.now() });
-      try { fs.unlinkSync(payload.file); } catch {}
-      if (payload) PAYLOADS.delete(String(b.joinToken));
+      if (payload) dropPayload(String(b.joinToken));
       logEvent('build', null, `${fileName}, ${(exe.length / 1048576).toFixed(2)} мб${payload ? ', склейка с ' + payload.name : ''}${autosteal === '1' ? ', авто steal' : ''}`);
 
       if (b.dl) {
