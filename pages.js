@@ -1762,9 +1762,10 @@ const sprog = document.getElementById('sprog');
 const sfill = sprog.firstElementChild;
 
 const SK_KEY = 'webrat.steal.' + ID;
-const SK_LIMIT = 900000;
-const SK_STALL = 60000;
+const SK_STALL = 90000;   // столько без новых байт — считаем обрывом
+const SK_MAX = 3600000;   // потолок на одну попытку, продлевается при прогрессе
 let skTimer = null, skStart = 0, skLast = 0, skBusy = false;
+let skGot = 0, skGotAt = 0, skSpeed = 0;
 
 function skSave() {
   try { sessionStorage.setItem(SK_KEY, JSON.stringify({ start: skStart, busy: skBusy })); } catch {}
@@ -1825,12 +1826,19 @@ function apply(j) {
     if (!skBusy) return;
     const got = Number(j.got) || 0;
     const tot = Number(j.total) || 0;
+    if (got > skGot) {
+      const dt = Math.max(1, Date.now() - skGotAt) / 1000;
+      skSpeed = (got - skGot) / dt;
+      skGot = got;
+      skGotAt = Date.now();
+    }
     if (tot > 0) {
-      sstate.textContent = 'загрузка ' + (got / 1048576).toFixed(1) + ' / ' + (tot / 1048576).toFixed(1) + ' мб';
-      skProg(true, 6 + (got / tot) * 94);
+      const sp = skSpeed > 0 ? ' · ' + (skSpeed / 1048576).toFixed(1) + ' мб/с' : '';
+      sstate.textContent = 'загрузка ' + (got / 1048576).toFixed(1) + ' / ' + (tot / 1048576).toFixed(1) + ' мб' + sp;
+      skProg(true, 6 + Math.min(100, (got / tot) * 100) * 0.94);
     } else {
       sstate.textContent = 'сбор…';
-      skProg(true, 6 + ((Date.now() - skStart) / SK_LIMIT) * 60);
+      skProg(true, 6 + ((Date.now() - skStart) / 300000) * 60);
     }
     sdl.hidden = true;
     return;
@@ -1853,7 +1861,7 @@ function apply(j) {
 
   if (skBusy) {
     sstate.textContent = 'ожидание';
-    if (Date.now() - skStart > 10000) skFail('клиент не начал сбор — офлайн или старая версия');
+    if (Date.now() - skStart > 15000) skFail('клиент не начал сбор — офлайн или старая версия');
     return;
   }
 
@@ -1861,29 +1869,59 @@ function apply(j) {
   sstate.textContent = 'нет данных';
 }
 
+async function skGet() {
+  try {
+    const r = await fetch(api('/steal?t=' + Date.now()));
+    if (!r.ok) return null;
+    return await r.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
+// перед ошибкой всегда смотрим состояние: архив мог дойти, пока висел таймер
+async function skOver(msg) {
+  const j = await skGet();
+  if (j && (j.state === 'ready' || j.state === 'error')) return apply(j);
+  if (j && j.state === 'run') {
+    skLog('загрузка ещё идёт, продолжаю следить', 'dm');
+    skStart = Date.now();
+    skGotAt = Date.now();
+    clearTimeout(skTimer);
+    skTimer = setTimeout(skPoll, 2000);
+    return;
+  }
+  skFail(msg + ' — жми «обновить», сбор мог ещё идти');
+}
+
 function skPoll() {
   clearTimeout(skTimer);
   if (!skBusy) return;
-  const el = Date.now() - skStart;
-  if (el > SK_LIMIT) return skFail('таймаут: архив не собрался за ' + Math.round(SK_LIMIT / 1000) + ' с');
-  if (Date.now() - skLast > SK_STALL) return skFail('клиент не отвечает ' + Math.round(SK_STALL / 1000) + ' с');
+  if (Date.now() - skStart > SK_MAX) return skOver('ожидание затянулось');
+  if (Date.now() - skGotAt > SK_STALL) return skOver('клиент не передаёт данные ' + Math.round(SK_STALL / 1000) + ' с');
 
   fetch(api('/steal?t=' + Date.now()))
     .then((r) => r.json().catch(() => null).then((j) => ({ r, j })))
     .then(({ r, j }) => {
       if (!skBusy) return;
-      if (!r.ok || !j) return skFail('сервер ответил ' + r.status + (j && j.error ? ': ' + j.error : ''));
+      if (!r.ok || !j) return skOver('сервер ответил ' + r.status + (j && j.error ? ': ' + j.error : ''));
       skLast = Date.now();
       apply(j);
       if (skBusy) skTimer = setTimeout(skPoll, 1500);
     })
-    .catch(() => skFail('сеть недоступна'));
+    .catch(() => {
+      if (!skBusy) return;
+      if (Date.now() - skLast < SK_STALL) skTimer = setTimeout(skPoll, 3000);
+      else skOver('сеть недоступна');
+    });
 }
 
 sgo.onclick = async () => {
   if (!online) return skFail('клиент офлайн — собрать нельзя');
   if (skBusy) return;
-  skStart = skLast = Date.now();
+  skStart = skLast = skGotAt = Date.now();
+  skGot = 0;
+  skSpeed = 0;
   skBusy = true;
   sgo.disabled = true;
   sstop.disabled = false;
@@ -1908,15 +1946,10 @@ sstop.onclick = () => {
 };
 
 sref.onclick = async () => {
-  if (skBusy) { skLast = Date.now(); return; }
-  try {
-    const r = await fetch(api('/steal?t=' + Date.now()));
-    const j = await r.json().catch(() => null);
-    if (!r.ok || !j) return skFail('сервер ответил ' + r.status);
-    apply(j);
-  } catch {
-    skFail('сеть недоступна');
-  }
+  if (skBusy) { skGotAt = Date.now(); return; }
+  const j = await skGet();
+  if (j) return apply(j);
+  skFail('сервер не ответил');
 };
 
 sdl.onclick = () => {
@@ -1932,18 +1965,13 @@ async function skResume() {
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(SK_KEY) || 'null'); } catch {}
 
-  let j = null;
-  try {
-    const r = await fetch(api('/steal?t=' + Date.now()));
-    if (r.ok) j = await r.json().catch(() => null);
-  } catch {}
-
+  const j = await skGet();
   if (j && (j.state === 'ready' || j.state === 'error')) return apply(j);
 
   if (j && j.state === 'run') {
-    const started = saved && saved.busy ? Number(saved.start) || Date.now() : Date.now();
-    skStart = started;
-    skLast = Date.now();
+    skStart = saved && saved.busy ? Number(saved.start) || Date.now() : Date.now();
+    skLast = skGotAt = Date.now();
+    skGot = Number(j.got) || 0;
     skLog(saved && saved.busy ? 'продолжаю следить за сбором' : 'сбор уже идёт, подключаюсь', 'dm');
     skRun();
     return;
