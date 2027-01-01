@@ -861,10 +861,11 @@ const UP_CHUNK = 2 << 20;
 const UP_CHUNK_MIN = 256 << 10;
 const UP_TRIES = 4;
 
-async function upCall(name, state, token, offset, body) {
+async function upCall(name, state, token, offset, body, size) {
   const h = { 'x-state': state };
   if (token) h['x-token'] = token;
   if (offset != null) h['x-offset'] = String(offset);
+  if (size != null) h['x-size'] = String(size);
   const r = await fetch('/api/build/payload?name=' + encodeURIComponent(name), { method: 'POST', headers: h, body });
   const j = await r.json().catch(() => null);
   return { ok: !!(r.ok && j && j.ok), j };
@@ -873,7 +874,8 @@ async function upCall(name, state, token, offset, body) {
 // файл уходит кусками: сервер режет тело — кусок уменьшается вдвое и кусок
 // повторяется с тем же смещением, поэтому дублей и потерь нет
 async function uploadJoin(f) {
-  const begin = await upCall(f.name, 'begin', '', null, null);
+  if (!f.size) throw new Error('файл пустой');
+  const begin = await upCall(f.name, 'begin', '', null, null, f.size);
   if (!begin.ok || !begin.j || !begin.j.token) throw new Error((begin.j && begin.j.error) || 'сервер не принял загрузку');
   const token = begin.j.token;
 
