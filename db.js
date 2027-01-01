@@ -80,6 +80,13 @@ function activate(user) {
   setPlan(user, 'start');
 }
 
+// выдача конкретного тарифа на срок: остаток не сгорает, дни прибавляются
+function grantPremium(user, plan, days) {
+  const d = Math.min(3650, Math.max(1, Number(days) || 30));
+  setPremiumUntil(user, Math.max(Date.now(), user.premiumUntil || 0) + d * 864e5);
+  setPlan(user, plan === 'pro' ? 'pro' : 'start');
+}
+
 function setPremium(user, on) {
   if (on) {
     setPremiumUntil(user, Math.max(Date.now(), user.premiumUntil || 0) + MONTH);
@@ -157,6 +164,6 @@ ensureAccounts();
 syncPremium();
 
 module.exports = {
-  findByLogin, findById, all, admins, create, activate, setPremium, setPremiumUntil, setPlan,
+  findByLogin, findById, all, admins, create, activate, setPremium, setPremiumUntil, setPlan, grantPremium,
   syncPremium, setAccent, setSnow, setPassword, setRole, remove, resolveOwner, aliasOwner, flush
 };
