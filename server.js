@@ -44,6 +44,22 @@ const CLIENTS = new Map();
 const BUILDS = new Map();
 const GEO = new Map();
 
+// ---- сессии панели: один аккаунт = одно устройство ----
+const LIVE = new Map();
+const SESSION_TTL = 45000;
+const sidOf = (req) => String(req.headers['x-webrat-sid'] || '');
+
+function sessionBusy(userId, sid) {
+  const cur = LIVE.get(userId);
+  if (!cur) return false;
+  if (Date.now() - cur.at > SESSION_TTL) return false;
+  return cur.sid !== sid;
+}
+
+function bindSession(userId, sid) {
+  if (userId && sid) LIVE.set(userId, { sid, at: Date.now() });
+}
+
 const CLIENT_FILE = 'clients.json';
 const CLIENT_KEEP_MS = 30 * 864e5;
 const GHOST_KEEP_MS = 2 * 864e5;
@@ -389,6 +405,11 @@ setInterval(() => {
   }
 }, 20000).unref?.();
 
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, s] of LIVE) if (now - s.at > 600000) LIVE.delete(id);
+}, 60000).unref?.();
+
 setInterval(() => db.syncPremium(), 60000).unref?.();
 setInterval(() => payments.poll(), 15000).unref?.();
 db.syncPremium();
@@ -412,6 +433,17 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
   const seg = p.split('/').filter(Boolean);
   const user = currentUser(req);
+
+  // ---- одна сессия на аккаунт ----
+  // страницы отдаём всегда (оверлей перекроет), api режем 409
+  const sid = sidOf(req);
+  if (user && sid && !p.startsWith('/api/session/')) {
+    if (sessionBusy(user.id, sid)) {
+      if (p.startsWith('/api/')) return json(res, 409, { ok: false, busy: true });
+    } else {
+      bindSession(user.id, sid);
+    }
+  }
 
   if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
   if (p === '/api/agent/ping') return json(res, 200, { ok: true, key: req.headers['x-key'] === KEY, t: Date.now() });
@@ -599,12 +631,28 @@ const server = http.createServer(async (req, res) => {
     if (!found || !auth.verify(String(password), found)) {
       return html(res, 401, pages.authPage('неверный логин или пароль'));
     }
+    bindSession(found.id, sid);
     return redirect(res, '/app/shop', { 'Set-Cookie': cookieStr(auth.createSession(found.id), req) });
   }
 
   if (p === '/api/logout' && req.method === 'POST') {
+    if (user) LIVE.delete(user.id);
     auth.destroy(getCookie(req, 'sid'));
     return redirect(res, '/login', { 'Set-Cookie': 'sid=; HttpOnly; Path=/; Max-Age=0' });
+  }
+
+  if (p === '/api/session/claim' && req.method === 'POST') {
+    if (!user) return json(res, 401, { ok: false });
+    if (!sid) return json(res, 200, { ok: true });
+    if (sessionBusy(user.id, sid)) return json(res, 200, { ok: false, busy: true });
+    bindSession(user.id, sid);
+    return json(res, 200, { ok: true });
+  }
+
+  if (p === '/api/session/force' && req.method === 'POST') {
+    if (!user) return json(res, 401, { ok: false });
+    bindSession(user.id, sid);
+    return json(res, 200, { ok: true });
   }
 
   // ---- магазин и оплата ----
@@ -690,6 +738,7 @@ const server = http.createServer(async (req, res) => {
     const other = db.admins().find((u) => u.id !== user.id);
     if (user.role === 'admin' && !other) return fail('сначала назначь второго админа');
     db.remove(user.id, (other || db.admins()[0])?.id);
+    LIVE.delete(user.id);
     auth.destroy(getCookie(req, 'sid'));
     return redirect(res, '/login', { 'Set-Cookie': 'sid=; HttpOnly; Path=/; Max-Age=0' });
   }
@@ -761,7 +810,10 @@ const server = http.createServer(async (req, res) => {
     const { id = '' } = await readBody(req);
     const target = db.findById(String(id));
     if (target && target.id !== user.id &&
-        !(target.role === 'admin' && db.admins().length < 2)) db.remove(target.id, user.id);
+        !(target.role === 'admin' && db.admins().length < 2)) {
+      db.remove(target.id, user.id);
+      LIVE.delete(target.id);
+    }
     return redirect(res, '/app/users');
   }
 
