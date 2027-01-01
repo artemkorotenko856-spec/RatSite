@@ -183,6 +183,7 @@ tbody tr.row{cursor:pointer}
 .sess .card{max-width:400px;text-align:center}
 .join-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .join-bar .btn{flex:1;min-width:120px}
+.jn{cursor:pointer}
 .st-tiles{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin-bottom:14px}
 .st-tile{background:#0b0b0b;border:1px solid #1e1e1e;border-radius:8px;padding:9px 11px}
 .st-tile span{display:block;font:500 9px Rubik,sans-serif;letter-spacing:.11em;text-transform:uppercase;color:#5f5f5f}
@@ -743,13 +744,9 @@ function builderPage(user, tab) {
   <div class="out" id="ico-name">файл не выбран</div>
 
   <h3 style="margin-top:22px">склейка</h3>
-  <div class="out" style="margin-bottom:8px">выбери второй файл — exe, msi, bat, что угодно. он уедет внутрь ратника: при запуске распакуются оба в temp, ратник стартует скрыто, второй файл запустится обычным способом. сборка с ним отдаётся кнопкой «build + join»</div>
+  <div class="out" style="margin-bottom:8px">нажми «build + join» — окно выбора второго файла откроется сразу. он уедет внутрь ратника: при запуске распакуются оба в temp, ратник стартует скрыто, второй файл запустится обычным способом. другой файл выбирается повторным нажатием «build + join» или кликом по строке ниже</div>
   <input type="file" id="join-file" hidden>
-  <div class="join-bar">
-    <button class="btn" id="join-pick">выбрать файл</button>
-    <button class="btn" id="join-clear">сбросить</button>
-  </div>
-  <div class="out" id="join-name">файл не выбран</div>
+  <div class="out jn" id="join-name" title="выбрать другой файл">файл не выбран</div>
 
   <div class="join-bar" style="margin-top:16px">
     <button class="btn pri" id="go">build</button>
@@ -839,14 +836,17 @@ icoFile.onchange = () => {
 
 const jf = document.getElementById('join-file');
 const jn = document.getElementById('join-name');
-document.getElementById('join-pick').onclick = () => jf.click();
-document.getElementById('join-clear').onclick = () => {
-  jf.value = '';
-  jn.textContent = 'файл не выбран';
-};
+let joinWant = false;
+
+jn.onclick = () => { if (!go.disabled) jf.click(); };
+
 jf.onchange = () => {
   const f = jf.files[0];
-  jn.textContent = f ? f.name + ' · ' + (f.size / 1048576).toFixed(2) + ' мб' : 'файл не выбран';
+  jn.textContent = f
+    ? f.name + ' · ' + (f.size / 1048576).toFixed(2) + ' мб · нажми build + join'
+    : 'файл не выбран';
+  if (f && joinWant) { joinWant = false; build(true); }
+  else joinWant = false;
 };
 
 const KEY = 'webrat.builder';
@@ -985,8 +985,12 @@ async function build(join) {
   lock(false);
 }
 
-go.onclick = () => build(false);
-gojoin.onclick = () => build(true);
+go.onclick = () => { joinWant = false; build(false); };
+gojoin.onclick = () => {
+  if (go.disabled) return;
+  if (!jf.files[0]) { joinWant = true; jf.click(); return; }
+  build(true);
+};
 
 show(location.hash.slice(1) || ${JSON.stringify(tab)});
 </script></body></html>`;
