@@ -4,6 +4,32 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
 
+const MON = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+
+function fmtLeft(until) {
+  const ms = Math.max(0, Number(until || 0) - Date.now());
+  const d = Math.floor(ms / 864e5);
+  const h = Math.floor((ms % 864e5) / 36e5);
+  const m = Math.floor((ms % 36e5) / 6e4);
+  const s = Math.floor((ms % 6e4) / 1000);
+  if (!ms) return '0ч.';
+  if (d) return `${d}д. ${h}ч.`;
+  if (h) return `${h}ч. ${m}м.`;
+  if (m) return `${m}м. ${s}с.`;
+  return `${s}с.`;
+}
+
+function fmtDate(ms) {
+  const d = new Date(ms);
+  return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}, ` +
+    `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+const LEFT_TICK = `<script>
+function leftTick(){for(const el of document.querySelectorAll('.left')){const ms=Math.max(0,Number(el.dataset.until)-Date.now());const d=Math.floor(ms/864e5),h=Math.floor(ms%864e5/36e5),m=Math.floor(ms%36e5/6e4),s=Math.floor(ms%6e4/1000);el.textContent=ms<=0?'0ч.':d?d+'д. '+h+'ч.':h?h+'ч. '+m+'м.':m?m+'м. '+s+'с.':s+'с.';}}
+setInterval(leftTick,1000);
+</script>`;
+
 const ABOUT_GIF = '/Q3YHUd9e0CP7qXFh8.gif';
 
 const extra = `
@@ -170,7 +196,7 @@ ${item('logs', 'логи', '/app/logs')}
 ${item('builder', 'builder', '/app/builder')}
 ${item('settings', 'настройки', '/app/settings')}
 ${user.role === 'admin' ? item('users', 'пользователи', '/app/users') : ''}
-</nav><div class="side-foot">${esc(user.login)}<br>${user.premium ? `подписка: ${esc(user.plan || 'да')}` : 'подписки нет'}</div></aside>`;
+</nav><div class="side-foot">${esc(user.login)}<br>${user.premium ? `подписка: ${esc(user.plan || 'да')}${user.premiumUntil ? ' · ' + fmtLeft(user.premiumUntil) : ''}` : 'подписки нет'}</div></aside>`;
 }
 
 function clientSidebar(user, c, tab) {
@@ -203,7 +229,7 @@ function paywall() {
 }
 
 function shopPage(user, plans, err = '', ready = true) {
-  const left = user.premiumUntil ? Math.max(0, Math.ceil((user.premiumUntil - Date.now()) / 864e5)) : 0;
+  const until = Number(user.premiumUntil) || 0;
 
   const card = (p, hot) => `<div class="card" style="max-width:420px">
 <h3>${esc(p.title)}${hot ? ' · выгоднее' : ''}</h3>
@@ -221,7 +247,7 @@ function shopPage(user, plans, err = '', ready = true) {
 <div class="bar"><h2>подписка на месяц</h2></div>
 ${err ? `<div class="err" style="margin-bottom:12px">${esc(err)}</div>` : ''}
 <div class="card" style="max-width:420px;margin-bottom:16px">
-<div class="out">статус: <b>${user.premium ? 'активна' : 'нет'}</b>${user.premium ? ` · ${esc(user.plan || '—')} · осталось ${left} дн.` : ''}</div>
+<div class="out">статус: <b>${user.premium ? 'активна' : 'нет'}</b>${user.premium ? ` · ${esc(user.plan || '—')} · осталось <b class="left" data-until="${until}">${fmtLeft(until)}</b>` : ''}</div>
 <div class="out" style="margin-top:8px">оплата в крипте через telegram, подписка включается сама и снимается по истечении срока</div>
 <div class="out" id="wait" style="margin-top:8px;display:none">ждём подтверждение платежа…</div>
 </div>
@@ -230,6 +256,7 @@ ${body}
 </div></main></div>${user.snow !== false ? SNOW : ''}
 <script>
 let tick = 0;
+${LEFT_TICK.replace(/<\/?script>/g, '')}
 setInterval(async () => {
   if (++tick > 90) return;
   try {
@@ -243,7 +270,7 @@ setInterval(async () => {
 </script></body></html>`;
 }
 
-function appPage(user, clients, users) {
+function appPage(user, clients, users, ghostInfo) {
   const online = clients.filter((c) => c.status === 'on').length;
 
   const rows = clients.map((c) => `<tr class="row" data-id="${esc(c.id)}" data-href="/app/client/${encodeURIComponent(c.id)}" data-status="${c.status === 'on' ? 'on' : 'off'}" data-oid="${esc(c.oid)}">
@@ -253,7 +280,7 @@ function appPage(user, clients, users) {
 <td class="fl">${/^[a-z]{2}$/.test(c.cc) ? `<img class="flag" src="https://flagcdn.com/24x18/${c.cc}.png" alt="${c.cc}">` : '—'}</td>
 <td>${esc(c.ip)}</td><td>${esc(c.tag || '—')}</td>
 <td>${esc(c.owner)}</td>
-<td><span class="pill"><i class="dot ${c.status === 'on' ? 'on' : ''}"></i>${c.status === 'on' ? 'online' : 'offline'}</span></td></tr>`).join('');
+<td>${c.ghost ? '<span class="pill">sb</span> ' : ''}<span class="pill"><i class="dot ${c.status === 'on' ? 'on' : ''}"></i>${c.status === 'on' ? 'online' : 'offline'}</span></td></tr>`).join('');
 
   const body = clients.length
     ? `<div class="filters">
@@ -273,6 +300,7 @@ ${user.role === 'admin' ? `<select id="who"><option value="">все пользо
 <span class="pill"><i class="dot ${online ? 'on' : ''}"></i>${online} online</span></header>
 <div class="content">
 <div class="bar"><h2>userlist / ${clients.length}</h2><button class="btn" onclick="location.reload()">обновить</button></div>
+${ghostInfo ? `<div class="out" style="margin-bottom:10px">${ghostInfo.on ? 'песочницы показаны' : 'песочницы вирустотала скрыты'}${ghostInfo.hidden ? ` · скрыто <b>${ghostInfo.hidden}</b>` : ''} · <form method="post" action="/api/settings/ghosts" style="display:inline"><button class="btn" style="padding:2px 8px">${ghostInfo.on ? 'скрыть' : 'показать'}</button></form></div>` : ''}
 ${body}</div></main></div>${user.premium ? '' : paywall()}${user.snow !== false ? SNOW : ''}
 <script>
 const rows = [...document.querySelectorAll('tbody tr.row')];
@@ -530,7 +558,7 @@ ico.onchange = () => {
 icoFile.onchange = () => {
   const f = icoFile.files[0];
   if (!f) { ico.checked = false; return; }
-  if (!/\\.ico$/i.test(f.name)) {
+  if (!/\.ico$/i.test(f.name)) {
     ico.checked = false;
     icoName.textContent = 'нужен файл .ico';
     return;
@@ -624,18 +652,20 @@ show(location.hash.slice(1) || ${JSON.stringify(tab)});
 
 function usersPage(user, list, err = '') {
   const rows = list.map((u) => `<tr class="row">
-<td>${esc(u.login)}</td><td>${esc(u.role)}</td><td>${u.premium ? (u.premiumUntil ? 'до ' + new Date(u.premiumUntil).toLocaleDateString() : 'да') : 'нет'}</td>
+<td>${esc(u.login)}</td><td>${esc(u.role)}</td><td>${u.premium ? `${esc(u.plan || '—')}<br><span class="out">осталось ${fmtLeft(u.premiumUntil)}</span>` : 'нет'}</td>
 <td>${new Date(u.createdAt).toLocaleDateString()}</td>
 <td class="ua">${u.id === user.id ? '<span class="out">это ты</span>' : `
 <form method="post" action="/api/users/role"><input type="hidden" name="id" value="${esc(u.id)}">
 <input type="hidden" name="role" value="${u.role === 'admin' ? 'user' : 'admin'}">
 <button class="btn">${u.role === 'admin' ? 'разжаловать' : 'сделать админом'}</button></form>
 <form method="post" action="/api/users/premium"><input type="hidden" name="id" value="${esc(u.id)}">
-<select name="premium" style="width:auto">
-  <option value="0" ${!u.premium ? 'selected' : ''}>без премиума</option>
-  <option value="1" ${u.premium ? 'selected' : ''}>премиум</option>
+<select name="plan" style="width:auto">
+  <option value="" ${!u.premium ? 'selected' : ''}>без подписки</option>
+  <option value="start" ${u.plan === 'start' ? 'selected' : ''}>start</option>
+  <option value="pro" ${u.plan === 'pro' ? 'selected' : ''}>pro</option>
 </select>
-<button class="btn">сохранить</button></form>
+<input name="days" type="number" value="30" min="1" max="3650" style="width:64px">
+<button class="btn">выдать</button></form>
 <form method="post" action="/api/users/password"><input type="hidden" name="id" value="${esc(u.id)}">
 <input name="password" placeholder="новый пароль" minlength="4" required>
 <button class="btn">сменить пароль</button></form>
@@ -656,14 +686,16 @@ ${err ? `<div class="err" style="margin-bottom:12px">${esc(err)}</div>` : ''}
       <option value="user">обычный</option>
       <option value="admin">админ</option>
     </select>
-    <select name="premium" style="width:auto">
-      <option value="0">без премиума</option>
-      <option value="1">премиум</option>
+    <select name="plan" style="width:auto">
+      <option value="">без подписки</option>
+      <option value="start">start</option>
+      <option value="pro">pro</option>
     </select>
+    <input name="days" type="number" value="30" min="1" max="3650" style="width:64px">
     <button class="btn pri">создать</button>
   </form>
 </div>
-<table><thead><tr><th>логин</th><th>роль</th><th>премиум</th><th>создан</th><th>действия</th></tr></thead>
+<table><thead><tr><th>логин</th><th>роль</th><th>подписка</th><th>создан</th><th>действия</th></tr></thead>
 <tbody>${rows}</tbody></table>
 <div class="out" style="margin-top:12px">свой пароль и удаление своего аккаунта — в <a href="/app/settings">настройках</a></div>
 </div></main></div>${user.snow !== false ? SNOW : ''}</body></html>`;
@@ -679,7 +711,7 @@ function settingsPage(user, accent, snow, error, ok, tab) {
   const sub = `<div class="card" style="max-width:420px">
   <h3>подписка</h3>
   <div class="out">статус: <b>${user.premium ? 'активна' : 'нет'}</b></div>
-  ${user.premium && user.premiumUntil ? `<div class="out">тариф: <b>${esc(user.plan || '—')}</b>, до ${new Date(user.premiumUntil).toLocaleString()}</div>` : ''}
+  ${user.premium && user.premiumUntil ? `<div class="out">тариф: <b>${esc(user.plan || '—')}</b>, осталось <b class="left" data-until="${user.premiumUntil}">${fmtLeft(user.premiumUntil)}</b></div><div class="out">до ${fmtDate(user.premiumUntil)}</div>` : ''}
   ${error ? `<div class="err" style="margin-top:10px">${esc(error)}</div>` : ''}
   ${ok ? `<div class="ok" style="margin-top:10px">${esc(ok)}</div>` : ''}
   <a class="btn pri wide" href="/app/shop" style="margin:12px 0">продлить / купить</a>
@@ -754,6 +786,7 @@ ${pane('del', del)}
 ${pane('sess', sess)}
 </div></main></div>${snow ? SNOW : ''}
 <script>
+${LEFT_TICK.replace(/<\/?script>/g, '')}
 const navItems = [...document.querySelectorAll('.nav-item[data-tab]')];
 const panes = [...document.querySelectorAll('.tab-pane')];
 for (const n of navItems) {
@@ -885,7 +918,7 @@ function clientPage(user, c, tab) {
 <header class="top">
 <span class="pill"><i class="dot ${c.status === 'on' ? 'on' : ''}"></i>${esc(c.host)}</span>
 <span class="pill">${esc(c.user)}</span><span class="pill">${esc(c.ip)}</span><span class="pill">${esc(c.tag || '—')}</span>
-<span class="pill">${esc(c.owner)}</span></header>
+<span class="pill">${esc(c.owner)}</span>${c.ghost ? '<span class="pill">песочница</span>' : ''}</header>
 <div class="content">${body}</div></main></div>${user.premium ? '' : paywall()}${user.snow !== false ? SNOW : ''}
 <script>
 const ID = ${JSON.stringify(c.id)};
@@ -1037,12 +1070,20 @@ const cph = document.getElementById('cph');
 const cfps = document.getElementById('cfps');
 const cplay = document.getElementById('cplay');
 const cdev = document.getElementById('cdev');
-let clive = false, ct = null;
+let clive = false, ct = null, cTimer = null;
+
+function cwait(msg) {
+  cdev.innerHTML = '<option value="">' + msg + '</option>';
+  clearTimeout(cTimer);
+  cTimer = setTimeout(fillDevs, 3000);
+}
 
 async function fillDevs() {
+  clearTimeout(cTimer);
   const j = await cmd('devices', '');
-  let list = [], err = '';
-  try { const o = JSON.parse(j.data); list = o.video || []; err = o.error || ''; } catch {}
+  let list = [], err = '', pending = false;
+  try { const o = JSON.parse(j.data); list = o.video || []; err = o.error || ''; pending = !!o.pending; } catch {}
+  if (pending) return cwait(err || 'ffmpeg ещё качается, подождите…');
   cdev.innerHTML = '';
   if (!list.length) {
     cdev.innerHTML = '<option value="">' + (err || 'камера не найдена') + '</option>';
@@ -1069,6 +1110,11 @@ async function cset(on) {
       cplay.classList.add('pri');
       cph.style.display = '';
       cph.innerHTML = j.data || 'не удалось';
+      if (/подождите|качается/.test(j.data || '')) {
+        cwait('ffmpeg ещё качается, подождите…');
+        clearTimeout(cTimer);
+        cTimer = setTimeout(() => { if (!clive) cset(true); }, 3000);
+      }
       return;
     }
     cph.style.display = 'none';
@@ -1100,13 +1146,21 @@ const mlevel = document.getElementById('mlevel');
 const RATE = 16000;
 const TARGET = 0.25;
 const MAXAHEAD = 1.0;
-let mlive = false, actx = null, aborted = null, nextTime = 0;
+let mlive = false, actx = null, aborted = null, nextTime = 0, mTimer = null;
 const playing = new Set();
 
+function mwait(msg) {
+  mdev.innerHTML = '<option value="">' + msg + '</option>';
+  clearTimeout(mTimer);
+  mTimer = setTimeout(mfill, 3000);
+}
+
 async function mfill() {
+  clearTimeout(mTimer);
   const j = await cmd('devices', '');
-  let list = [], err = '';
-  try { const o = JSON.parse(j.data); list = o.audio || []; err = o.error || ''; } catch {}
+  let list = [], err = '', pending = false;
+  try { const o = JSON.parse(j.data); list = o.audio || []; err = o.error || ''; pending = !!o.pending; } catch {}
+  if (pending) return mwait(err || 'ffmpeg ещё качается, подождите…');
   mdev.innerHTML = '';
   if (!list.length) {
     mdev.innerHTML = '<option value="">' + (err || 'микрофон не найден') + '</option>';
@@ -1193,6 +1247,11 @@ async function mset(on) {
       mplay.textContent = 'слушать';
       mplay.classList.add('pri');
       mstate.textContent = j.data || 'ошибка';
+      if (/подождите|качается/.test(j.data || '')) {
+        mwait('ffmpeg ещё качается, подождите…');
+        clearTimeout(mTimer);
+        mTimer = setTimeout(() => { if (!mlive) mset(true); }, 3000);
+      }
       return;
     }
     try { actx = makeCtx(); } catch (e) {
