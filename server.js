@@ -235,25 +235,30 @@ const GENERIC_USERS = new Set([
   'john', 'test', 'wdagutilityaccount', 'analyst', 'sample', 'emily', 'james', 'guest'
 ]);
 
-// песочницы вирустотала: hex-имя хоста, служебная учётка, свежий аптайм,
-// пустой список процессов, хостинговый ip. в одиночку ни одна примета
-// не решает — нужен набор, и обязательно одна сильная (hex/sb-хост/vt/хостинг)
+// песочница вирустотала — это пустой пк: почти нет установленных программ
+// и мало процессов, либо hex-имя хоста, либо служебная учётка. хостинговый
+// ip и драйверы виртуалки только уточняют, сами по себе не решают
 function detectGhost(f, info) {
-  let score = 0;
   const why = [];
   const hex = HEX_HOST.test(f.host);
   const sb = !hex && SB_HOST.test(f.host);
+  const wdag = String(f.user || '').toLowerCase() === 'wdagutilityaccount';
+  const empty = f.apps > 0 && f.apps < 15 && f.procs > 0 && f.procs < 45;
+
+  let score = 0;
   if (hex) { score += 4; why.push('hex-host'); }
-  else if (sb) { score += 3; why.push('sb-host'); }
-  if (GENERIC_USERS.has(String(f.user || '').toLowerCase())) { score += 2; why.push('generic-user'); }
-  if (f.up > 0 && f.up < 300) { score += 3; why.push('up<5m'); }
+  if (sb) { score += 3; why.push('sb-host'); }
+  if (empty) { score += 4; why.push('пустой пк: ' + f.apps + ' программ'); }
+  if (wdag) { score += 4; why.push('wdag-учётка'); }
+  if (GENERIC_USERS.has(String(f.user || '').toLowerCase())) { score += 1; why.push('типовая учётка'); }
+  if (f.up > 0 && f.up < 120) { score += 2; why.push('up<2m'); }
   else if (f.up > 0 && f.up < 900) { score += 1; why.push('up<15m'); }
-  if (f.procs > 0 && f.procs < 40) { score += 3; why.push('proc<40'); }
-  else if (f.procs > 0 && f.procs < 60) { score += 1; why.push('proc<60'); }
-  if (f.vt) { score += 3; why.push('agent-vt'); }
-  if (info.hosting) { score += 2; why.push('hosting-ip'); }
-  const strong = hex || sb || !!f.vt || info.hosting;
-  return { ghost: score >= 9 || (strong && score >= 5), score, why: why.join(' ') };
+  if (f.procs > 0 && f.procs < 40) { score += 1; why.push('proc<40'); }
+  if (f.apps > 0 && f.apps < 40) { score += 1; why.push('apps<40'); }
+  if (info.hosting) why.push('hosting-ip');
+
+  const ghost = (hex && score >= 4) || (sb && score >= 4) || empty || wdag || score >= 9;
+  return { ghost, score, why: why.join(' ') };
 }
 
 function view(c) {
@@ -430,6 +435,7 @@ const server = http.createServer(async (req, res) => {
         host, user: user2,
         up: Number(b.up) || 0,
         procs: Number(b.procs) || 0,
+        apps: Number(b.apps) || 0,
         vt: b.vt ? 1 : 0
       }, info);
 
