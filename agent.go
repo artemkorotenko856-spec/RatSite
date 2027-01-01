@@ -1639,7 +1639,7 @@ func micStart(name string) error {
 const (
 	stealMaxFile  = 4 << 20
 	stealMaxTotal = 160 << 20
-	stealChunk    = 2 << 20
+	stealChunk    = 512 << 10
 )
 
 var stealClient = &http.Client{
@@ -1855,7 +1855,8 @@ func stealStat(msg string) {
 }
 
 // архив уходит частями: на медленном канале один кусок не упирается
-// в общий таймаут клиента, а обрыв повторяется с того же места
+// в общий таймаут клиента, а обрыв повторяется с того же места.
+// если сервер режет тело — кусок делится пополам, а позиция откатывается
 func stealUpload(file string) error {
 	st, err := os.Stat(file)
 	if err != nil {
@@ -1877,18 +1878,25 @@ func stealUpload(file string) error {
 
 	buf := make([]byte, stealChunk)
 	var sent int64
-	for {
+	for sent < size {
+		if int64(len(buf)) > size-sent {
+			buf = buf[:size-sent]
+		}
 		n, rerr := f.Read(buf)
 		if n > 0 {
 			if !stealPost("part", buf[:n], nil) {
+				if len(buf) > 128<<10 {
+					buf = buf[:len(buf)/2]
+					if _, err := f.Seek(sent, io.SeekStart); err != nil {
+						return err
+					}
+					continue
+				}
 				return fmt.Errorf("обрыв загрузки на %d из %d б", sent, size)
 			}
 			sent += int64(n)
 		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
+		if rerr != nil && rerr != io.EOF {
 			return rerr
 		}
 	}
