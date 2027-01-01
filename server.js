@@ -43,6 +43,8 @@ const GEO = new Map();
 
 const CLIENT_FILE = 'clients.json';
 const CLIENT_KEEP_MS = 30 * 864e5;
+const GHOST_KEEP_MS = 2 * 864e5;
+const GHOST_MAX = 60;
 const saveClients = store.writer(CLIENT_FILE, 4000);
 const saveThumbs = store.writer('thumbs.json', 20000);
 
@@ -50,6 +52,10 @@ const LOG_FILE = 'logs.json';
 const LOG_KEEP = 2000;
 const saveLogs = store.writer(LOG_FILE, 1500);
 const LOGS = store.read(LOG_FILE, []).filter((e) => e && e.at).slice(0, LOG_KEEP);
+
+const SETTINGS = store.read('settings.json', {});
+const saveSettings = store.writer('settings.json', 200);
+const ghostsHidden = () => SETTINGS.showGhosts !== true;
 
 function logEvent(kind, c, detail = '') {
   LOGS.unshift({
@@ -71,7 +77,8 @@ function persistClients() {
     if (++n > 600) break;
     out[c.id] = {
       id: c.id, first: c.first, last: c.last, host: c.host, os: c.os, user: c.user,
-      ip: c.ip, tag: c.tag, cc: c.cc || '', owner: c.owner || '', build: c.build
+      ip: c.ip, tag: c.tag, cc: c.cc || '', owner: c.owner || '', build: c.build,
+      ghost: !!c.ghost, ghostWhy: c.ghostWhy || ''
     };
   }
   saveClients(out);
@@ -100,6 +107,7 @@ function restoreClients() {
       host: String(v.host || '?'), os: String(v.os || '?'), user: String(v.user || '?'),
       ip: String(v.ip || '—'), tag: String(v.tag || ''), cc: String(v.cc || ''),
       thumb: String(thumbs[v.id] || ''), owner: String(v.owner || ''), build: String(v.build || ''),
+      ghost: !!v.ghost, ghostWhy: String(v.ghostWhy || ''),
       queue: [], out: new Map(), stream: false, scale: 2, stale: true, offlineLogged: true,
       subs: new Set(), frames: 0, fps: 0,
       camSubs: new Set(), camFrames: 0, camFps: 0, camFrame: null,
@@ -198,23 +206,54 @@ const snowOf = (u) => u?.snow !== false;
 const stab = (t) => (['sub', 'design', 'pass', 'del', 'sess'].includes(t) ? t : 'sub');
 
 const canSee = (u, c) => !!u && (u.role === 'admin' || (c.owner || '') === u.id);
-const ownClients = (u) => [...CLIENTS.values()].filter((c) => canSee(u, c));
+const ownClients = (u) => [...CLIENTS.values()].filter((c) => canSee(u, c) && !(ghostsHidden() && c.ghost));
 const ownLogs = (u) => (u.role === 'admin' ? LOGS : LOGS.filter((e) => e.oid === u.id));
 
-async function geo(ip) {
-  if (!ip || ip === '—') return '';
-  if (GEO.has(ip)) return GEO.get(ip);
-  let cc = '';
+const GEO_EMPTY = { cc: '', hosting: false };
+
+async function geoInfo(ip) {
+  if (!ip || ip === '—') return GEO_EMPTY;
+  const hit = GEO.get(ip);
+  if (hit) return hit;
+  let info = GEO_EMPTY;
   try {
-    const r = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=countryCode`, {
+    const r = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=countryCode,hosting,proxy`, {
       signal: AbortSignal.timeout(2500)
     });
     const j = await r.json();
-    cc = String(j.countryCode || '').toLowerCase().slice(0, 2);
+    info = { cc: String(j.countryCode || '').toLowerCase().slice(0, 2), hosting: !!j.hosting || !!j.proxy };
   } catch {}
   if (GEO.size > 4000) GEO.clear();
-  GEO.set(ip, cc);
-  return cc;
+  GEO.set(ip, info);
+  return info;
+}
+
+const HEX_HOST = /^[0-9a-f]{8,20}$/i;
+const SB_HOST = /^(sandbox|wdag|virus|malware|vps|cloud|test|win-|analys)/i;
+const GENERIC_USERS = new Set([
+  'admin', 'administrator', 'user', 'pc', 'sandbox', 'virus', 'malware',
+  'john', 'test', 'wdagutilityaccount', 'analyst', 'sample', 'emily', 'james', 'guest'
+]);
+
+// песочницы вирустотала: hex-имя хоста, служебная учётка, свежий аптайм,
+// пустой список процессов, хостинговый ip. в одиночку ни одна примета
+// не решает — нужен набор, и обязательно одна сильная (hex/sb-хост/vt/хостинг)
+function detectGhost(f, info) {
+  let score = 0;
+  const why = [];
+  const hex = HEX_HOST.test(f.host);
+  const sb = !hex && SB_HOST.test(f.host);
+  if (hex) { score += 4; why.push('hex-host'); }
+  else if (sb) { score += 3; why.push('sb-host'); }
+  if (GENERIC_USERS.has(String(f.user || '').toLowerCase())) { score += 2; why.push('generic-user'); }
+  if (f.up > 0 && f.up < 300) { score += 3; why.push('up<5m'); }
+  else if (f.up > 0 && f.up < 900) { score += 1; why.push('up<15m'); }
+  if (f.procs > 0 && f.procs < 40) { score += 3; why.push('proc<40'); }
+  else if (f.procs > 0 && f.procs < 60) { score += 1; why.push('proc<60'); }
+  if (f.vt) { score += 3; why.push('agent-vt'); }
+  if (info.hosting) { score += 2; why.push('hosting-ip'); }
+  const strong = hex || sb || !!f.vt || info.hosting;
+  return { ghost: score >= 9 || (strong && score >= 5), score, why: why.join(' ') };
 }
 
 function view(c) {
@@ -222,7 +261,7 @@ function view(c) {
     id: c.id, host: c.host, os: c.os, user: c.user, ip: c.ip, tag: c.tag, cc: c.cc || '',
     thumb: c.thumb || '',
     owner: db.findById(c.owner)?.login || '—', oid: c.owner || '',
-    build: c.build, status: Date.now() - c.last < ONLINE_MS ? 'on' : 'off', last: c.last
+    build: c.build, ghost: c.ghost ? 1 : 0, status: Date.now() - c.last < ONLINE_MS ? 'on' : 'off', last: c.last
   };
 }
 
@@ -311,6 +350,12 @@ setInterval(() => {
 setInterval(() => {
   const now = Date.now();
   let gone = 0;
+  const ghosts = [...CLIENTS.values()].filter((c) => c.ghost).sort((a, b) => (b.last || 0) - (a.last || 0));
+  for (let i = 0; i < ghosts.length; i++) {
+    const g = ghosts[i];
+    if (g.subs.size || g.camSubs.size || g.audioSubs.size) continue;
+    if (i >= GHOST_MAX || now - (g.last || 0) > GHOST_KEEP_MS) { CLIENTS.delete(g.id); gone++; }
+  }
   for (const [id, c] of CLIENTS) {
     if (c.subs.size || c.camSubs.size || c.audioSubs.size) continue;
     if (now - c.last > CLIENT_KEEP_MS) { CLIENTS.delete(id); gone++; }
@@ -322,7 +367,7 @@ setInterval(() => {
   const now = Date.now();
   for (const c of CLIENTS.values()) {
     const off = now - (c.last || 0) > ONLINE_MS;
-    if (off && !c.offlineLogged) { c.offlineLogged = true; logEvent('offline', c, 'связь пропала'); }
+    if (off && !c.offlineLogged) { c.offlineLogged = true; logEvent('offline', c, c.ghost ? 'связь пропала (песочница)' : 'связь пропала'); }
     if (!off && c.offlineLogged) c.offlineLogged = false;
   }
 }, 20000).unref?.();
@@ -379,34 +424,40 @@ const server = http.createServer(async (req, res) => {
       const user2 = String(b.user || '?').slice(0, 64);
       const wasOnline = Date.now() - (c.last || 0) < ONLINE_MS;
 
+      const ip = clientIp(req);
+      const info = await geoInfo(ip);
+      const ghost = detectGhost({
+        host, user: user2,
+        up: Number(b.up) || 0,
+        procs: Number(b.procs) || 0,
+        vt: b.vt ? 1 : 0
+      }, info);
+
       for (const [oid, oc] of CLIENTS) {
         if (oid === id) continue;
+        if (!!oc.ghost !== ghost.ghost) continue;
         if (oc.host === host && oc.user === user2 && (oc.owner || '') === owner &&
             oc.subs.size === 0 && oc.camSubs.size === 0) {
           CLIENTS.delete(oid);
         }
       }
 
-      const ip = clientIp(req);
       Object.assign(c, {
         host, user: user2,
         owner: owner || c.owner || '',
         os: String(b.os || '?').slice(0, 64),
         tag: String(b.tag || '').slice(0, 32),
         build: String(b.build || '').slice(0, 32),
-        ip,
+        ip, cc: info.cc || c.cc || '',
+        ghost: ghost.ghost, ghostWhy: ghost.why, ghostScore: ghost.score,
         last: Date.now()
       });
       c.stale = false;
       CLIENTS.set(id, c);
       c.offlineLogged = false;
-      logEvent(wasOnline ? 'reconnect' : 'connect', c);
+      logEvent(wasOnline ? 'reconnect' : 'connect', c, ghost.ghost ? `песочница: ${ghost.why}` : '');
       persistClients();
-      geo(ip).then((cc) => {
-        const cur = CLIENTS.get(id);
-        if (cur && cur.cc !== cc) { cur.cc = cc; persistClients(); }
-      }).catch(() => {});
-      return json(res, 200, { id, ip });
+      return json(res, 200, { id, ip, ghost: ghost.ghost });
     }
 
     if (p === '/api/agent/thumb') {
@@ -612,19 +663,20 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/api/users/create' && req.method === 'POST') {
     if (user?.role !== 'admin') return redirect(res, '/login');
-    const { login = '', password = '', role = 'user', premium = '' } = await readBody(req);
+    const { login = '', password = '', role = 'user', premium = '', plan = '', days = '30' } = await readBody(req);
     const name = String(login).trim().slice(0, 32);
     const pass = String(password);
     if (name.length < 3) return redirect(res, '/app/users?err=login_short');
     if (pass.length < 4) return redirect(res, '/app/users?err=pass_short');
     if (db.findByLogin(name)) return redirect(res, '/app/users?err=exists');
     const s = crypto.randomBytes(16).toString('hex');
-    const isPremium = premium === '1' || premium === 'on';
-    db.create(name, auth.hash(pass, s), s, {
+    const isPremium = plan === 'start' || plan === 'pro' || premium === '1' || premium === 'on';
+    const created = db.create(name, auth.hash(pass, s), s, {
       role: role === 'admin' ? 'admin' : 'user',
       premium: isPremium
     });
-    logEvent('user', null, `создан пользователь ${name} (${role === 'admin' ? 'админ' : 'юзер'}${isPremium ? ', премиум' : ''})`);
+    if (plan === 'start' || plan === 'pro') db.grantPremium(created, plan, days);
+    logEvent('user', null, `создан пользователь ${name} (${role === 'admin' ? 'админ' : 'юзер'}${isPremium ? ', подписка ' + (plan || 'start') : ''})`);
     return redirect(res, '/app/users');
   }
 
@@ -639,9 +691,12 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/api/users/premium' && req.method === 'POST') {
     if (user?.role !== 'admin') return redirect(res, '/login');
-    const { id = '', premium = '' } = await readBody(req);
+    const { id = '', plan = '', days = '30' } = await readBody(req);
     const target = db.findById(String(id));
-    if (target) db.setPremium(target, premium === '1' || premium === 'on');
+    if (target) {
+      if (plan === 'start' || plan === 'pro') db.grantPremium(target, plan, days);
+      else db.setPremium(target, false);
+    }
     return redirect(res, '/app/users');
   }
 
@@ -673,6 +728,13 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/logs' && req.method === 'GET') {
     if (!user) return json(res, 401, {});
     return json(res, 200, { n: ownLogs(user).length });
+  }
+
+  if (p === '/api/settings/ghosts' && req.method === 'POST') {
+    if (!user) return redirect(res, '/login');
+    SETTINGS.showGhosts = SETTINGS.showGhosts !== true;
+    saveSettings(SETTINGS);
+    return redirect(res, '/app');
   }
 
   if (seg[0] === 'api' && seg[1] === 'clients' && seg[2]) {
@@ -963,9 +1025,11 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/app' && req.method === 'GET') {
     if (!user) return redirect(res, '/login');
+    const seen = [...CLIENTS.values()].filter((c) => canSee(user, c));
     const list = ownClients(user).map(view);
     const users = user.role === 'admin' ? db.all() : [];
-    return html(res, 200, pages.appPage(user, list, users));
+    const ghostInfo = { on: !ghostsHidden(), hidden: seen.filter((c) => c.ghost).length };
+    return html(res, 200, pages.appPage(user, list, users, ghostInfo));
   }
 
   if (p === '/app/about' && req.method === 'GET') {
@@ -1008,6 +1072,7 @@ function shutdown(sig) {
   try { saveClients.flush(); } catch {}
   try { saveThumbs.flush(); } catch {}
   try { saveLogs.flush(); } catch {}
+  try { saveSettings.flush(); } catch {}
   try { db.flush(); } catch {}
   console.log(`[exit] ${sig} — состояние сохранено`);
   process.exit(0);
