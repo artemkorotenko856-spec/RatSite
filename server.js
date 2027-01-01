@@ -408,6 +408,9 @@ function writePart(res, buf) {
 }
 
 function dropSteal(c) {
+  if (c?.steal?.fd != null) {
+    try { fs.closeSync(c.steal.fd); } catch {}
+  }
   if (c?.steal?.file) {
     try { fs.unlinkSync(c.steal.file); } catch {}
   }
@@ -658,37 +661,46 @@ const server = http.createServer(async (req, res) => {
         try { fs.mkdirSync(STEAL_DIR, { recursive: true }); } catch {}
         dropSteal(c);
         const file = path.join(STEAL_DIR, `${c.id}.part`);
+        let fd;
         try {
-          fs.writeFileSync(file, Buffer.alloc(0));
+          fd = fs.openSync(file, 'w');
         } catch {
           c.steal = { state: 'error', msg: 'сервер не создал файл', at: Date.now() };
           return json(res, 200, { ok: false });
         }
-        c.steal = { state: 'run', got: 0, total, file, at: Date.now() };
+        c.steal = { state: 'run', got: 0, total, file, fd, at: Date.now() };
         return json(res, 200, { ok: true });
       }
 
       if (state === 'part') {
         const s = c.steal;
-        if (!s || s.state !== 'run' || !s.file) return json(res, 409, { error: 'нет сессии' });
-        if (s.got + buf.length > STEAL_MAX) {
+        if (!s || s.state !== 'run' || s.fd == null) return json(res, 409, { error: 'нет сессии' });
+        if (!buf.length) return json(res, 200, { ok: true, got: s.got });
+        const raw = Number(req.headers['x-offset']);
+        const pos = Number.isFinite(raw) && raw >= 0 ? raw : s.got;
+        if (pos + buf.length > STEAL_MAX) {
           c.steal = { state: 'error', msg: 'архив больше 400 мб', at: Date.now() };
+          try { fs.closeSync(s.fd); } catch {}
           return json(res, 200, { ok: false });
         }
         try {
-          fs.appendFileSync(s.file, buf);
+          // пишем по смещению: куски идут параллельно и повторяются без дублей
+          fs.writeSync(s.fd, buf, 0, buf.length, pos);
         } catch {
           c.steal = { state: 'error', msg: 'не записался кусок', at: Date.now() };
+          try { fs.closeSync(s.fd); } catch {}
           return json(res, 200, { ok: false });
         }
-        s.got += buf.length;
+        s.got = Math.min(s.total || STEAL_MAX, s.got + buf.length);
         s.at = Date.now();
         return json(res, 200, { ok: true, got: s.got });
       }
 
       if (state === 'end') {
         const s = c.steal;
-        if (!s || s.state !== 'run' || !s.file) return json(res, 409, {});
+        if (!s || s.state !== 'run' || s.fd == null) return json(res, 409, {});
+        try { fs.closeSync(s.fd); } catch {}
+        s.fd = null;
         const zip = path.join(STEAL_DIR, `${c.id}.zip`);
         let size = 0;
         try {
