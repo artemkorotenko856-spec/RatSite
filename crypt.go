@@ -88,14 +88,14 @@ type processInfo struct {
 }
 
 type threadBasic struct {
-	exitStatus      uint32
-	_               uint32
-	tebBase         uintptr
-	uniqueProcess   uintptr
-	uniqueThread    uintptr
-	affinityMask    uintptr
-	priority        uint32
-	basePriority    uint32
+	exitStatus    uint32
+	_             uint32
+	tebBase       uintptr
+	uniqueProcess uintptr
+	uniqueThread  uintptr
+	affinityMask  uintptr
+	priority      uint32
+	basePriority  uint32
 }
 
 func dbg(msg string) {
@@ -426,7 +426,7 @@ func runMem(img []byte) (err error) {
 				oft = ft
 			}
 			for k := 0; ; k++ {
-				if int(oft)+uintptr(k)*8+8 > uintptr(len(img)) {
+				if int(oft)+k*8+8 > len(img) {
 					break
 				}
 				thunk := u64(img, int(oft)+k*8)
