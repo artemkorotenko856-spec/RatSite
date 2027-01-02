@@ -9,6 +9,7 @@ const FIAT = String(process.env.PAY_FIAT || 'RUB').trim().toUpperCase();
 const ASSET = String(process.env.PAY_ASSET || '').trim().toUpperCase();
 const DAY = 864e5;
 const KEEP = 500;
+const TTL = 3600e3;
 
 const PLANS = {
   start: { key: 'start', title: 'start', price: Math.max(1, Number(process.env.PAY_PRICE_START) || 149), days: 30 },
@@ -21,6 +22,11 @@ const saveOrders = store.writer('orders.json', 300);
 const enabled = () => !!TOKEN;
 const plans = () => Object.values(PLANS).map(({ key, title, price, days }) => ({ key, title, price, days }));
 const get = (id) => orders.find((o) => o.id === id) || null;
+const mine = (user, id) => {
+  const o = get(String(id || ''));
+  return o && user && o.user === user.id ? o : null;
+};
+const openOf = (user) => orders.find((o) => o.user === user.id && o.status === 'new') || null;
 
 async function api(method, body) {
   const r = await fetch(`${API}/${method}`, {
@@ -55,7 +61,7 @@ async function create(user, key) {
   const body = {
     description: `webrat · подписка ${plan.title} на ${plan.days} дней`,
     payload: id,
-    expires_in: 3600,
+    expires_in: Math.round(TTL / 1000),
     allow_comments: false,
     allow_anonymous: false
   };
@@ -68,8 +74,9 @@ async function create(user, key) {
 
   const o = {
     id, user: user.id, login: user.login, plan: plan.key, days: plan.days,
-    amount: plan.price, status: 'new', at: Date.now(),
-    invoice: String(inv.invoice_id), url
+    amount: plan.price, status: 'new', at: Date.now(), expires: Date.now() + TTL,
+    invoice: String(inv.invoice_id), url,
+    app: String(inv.mini_app_invoice_url || inv.web_app_invoice_url || '')
   };
   orders.unshift(o);
   if (orders.length > KEEP) orders.length = KEEP;
@@ -113,4 +120,4 @@ const lastStatus = (user) => {
   return o ? o.status : 'none';
 };
 
-module.exports = { enabled, plans, create, get, poll, checkUser, lastStatus };
+module.exports = { enabled, plans, create, get, mine, openOf, poll, checkUser, lastStatus };
