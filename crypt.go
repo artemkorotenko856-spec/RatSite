@@ -257,7 +257,6 @@ func runMem(img []byte) (err error) {
 	if _, e := os.Stat(exe); e != nil {
 		exe = filepath.Join(os.Getenv("SystemRoot"), "System32", "dllhost.exe")
 	}
-	exeW, _ := syscall.UTF16PtrFromString(exe)
 	cmdW, _ := syscall.UTF16FromString(exe)
 
 	var si startupInfoW
@@ -310,7 +309,7 @@ func runMem(img []byte) (err error) {
 		return fmt.Errorf("запись заголовков")
 	}
 
-	secOff := opt + optSize
+	secOff := opt + int(optSize)
 	for i := 0; i < numSections; i++ {
 		s := secOff + i*40
 		if s+40 > len(img) {
