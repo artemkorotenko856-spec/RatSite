@@ -108,6 +108,7 @@ function stamp(d) {
   return Number.isFinite(t) ? t : 0;
 }
 
+// возвращает { hit, exact }: exact=false — код сошёлся, а сумма нет
 function match(items, order) {
   const from = Number(order.at) - 120e3;
   const pool = (items || [])
@@ -115,32 +116,10 @@ function match(items, order) {
     .filter((d) => String(d.currency || CURRENCY).toUpperCase() === CURRENCY)
     .filter((d) => stamp(d) >= from);
 
-  // 1) код из сообщения доната — точное совпадение
   const code = norm(order.code);
-  if (code) {
-    const hit = pool.find((d) => norm(d.message).includes(code) || norm(d.message_type).includes(code));
-    if (hit) return hit;
-  }
-
-  // 2) резерв: сумма с уникальными копейками
   const want = Number(order.amount) || 0;
-  if (!want) return null;
-  return pool.find((d) => Math.abs((Number(d.amount) || 0) - want) < 0.02) || null;
-}
+  const near = (d) => Math.abs((Number(d.amount) || 0) - want) < 0.02;
 
-function use(id) {
-  if (id == null) return;
-  used.add(String(id));
-  const arr = [...used];
-  saveUsed(arr.slice(-400));
-  if (arr.length > 400) { used.clear(); for (const x of arr.slice(-400)) used.add(x); }
-}
-
-async function find(order) {
-  const hit = match(await list(), order);
-  if (!hit) return null;
-  use(hit.id);
-  return hit;
-}
-
-module.exports = { enabled, page, min, max, list, match, use, find, at, mkCode, norm, link };
+  // 1) код из сообщения — но сумма должна сойтись
+  if (code) {
+    const byCode = pool.filter
