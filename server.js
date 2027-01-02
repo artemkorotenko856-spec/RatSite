@@ -1146,7 +1146,8 @@ const server = http.createServer(async (req, res) => {
   if (p === '/app/shop' && req.method === 'GET') {
     if (!user) return redirect(res, '/login');
     return html(res, 200, pages.shopPage(
-      user, payments.plans(), url.searchParams.get('err') || '', payments.enabled(), payments.donated(user)
+      user, payments.plans(), url.searchParams.get('err') || '',
+      payments.capabilities(), payments.donated(user), payments.donatedRub(user)
     ));
   }
 
@@ -1154,9 +1155,9 @@ const server = http.createServer(async (req, res) => {
     if (!user) return json(res, 401, { error: 'auth' });
     const b = await readBody(req);
     try {
-      const o = await payments.create(user, String(b.plan || 'start'));
+      const o = await payments.create(user, String(b.plan || 'start'), String(b.method || 'crypto'));
       return json(res, 200, {
-        ok: true, id: o.id, kind: 'sub', plan: o.plan, amount: o.amount, unit: o.asset,
+        ok: true, id: o.id, kind: 'sub', method: o.method, plan: o.plan, amount: o.amount, unit: o.asset,
         url: o.url, app: o.app || '', until: Math.max(0, (o.expires || 0) - Date.now())
       });
     } catch (e) {
@@ -1168,9 +1169,9 @@ const server = http.createServer(async (req, res) => {
     if (!user) return json(res, 401, { error: 'auth' });
     const b = await readBody(req);
     try {
-      const o = await payments.donate(user, b.amount);
+      const o = await payments.donate(user, b.amount, String(b.method || 'crypto'));
       return json(res, 200, {
-        ok: true, id: o.id, kind: 'donate', plan: 'donate', amount: o.amount, unit: o.asset,
+        ok: true, id: o.id, kind: 'donate', method: o.method, plan: 'donate', amount: o.amount, unit: o.asset,
         url: o.url, app: o.app || '', until: Math.max(0, (o.expires || 0) - Date.now())
       });
     } catch (e) {
@@ -1187,6 +1188,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {
       status: fresh.status,
       kind: fresh.kind || 'sub',
+      method: fresh.method || 'crypto',
       premium: !!db.findById(user.id)?.premium,
       until: Math.max(0, (fresh.expires || 0) - Date.now())
     });
