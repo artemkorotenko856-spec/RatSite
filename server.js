@@ -26,6 +26,7 @@ const auth = require('./auth');
 const pages = require('./pages');
 const store = require('./store');
 const payments = require('./payments');
+const da = require('./donationalerts');
 
 const PORT = Number(process.env.PORT) || 3000;
 const KEY = process.env.ACTIVATION_KEY || '123';
@@ -1157,7 +1158,8 @@ const server = http.createServer(async (req, res) => {
     try {
       const o = await payments.create(user, String(b.plan || 'start'), String(b.method || 'crypto'));
       return json(res, 200, {
-        ok: true, id: o.id, kind: 'sub', method: o.method, plan: o.plan, amount: o.amount, unit: o.asset,
+        ok: true, id: o.id, kind: 'sub', method: o.method, code: o.code || '',
+        plan: o.plan, amount: o.amount, unit: o.asset,
         url: o.url, app: o.app || '', until: Math.max(0, (o.expires || 0) - Date.now())
       });
     } catch (e) {
@@ -1171,7 +1173,8 @@ const server = http.createServer(async (req, res) => {
     try {
       const o = await payments.donate(user, b.amount, String(b.method || 'crypto'));
       return json(res, 200, {
-        ok: true, id: o.id, kind: 'donate', method: o.method, plan: 'donate', amount: o.amount, unit: o.asset,
+        ok: true, id: o.id, kind: 'donate', method: o.method, code: o.code || '',
+        plan: 'donate', amount: o.amount, unit: o.asset,
         url: o.url, app: o.app || '', until: Math.max(0, (o.expires || 0) - Date.now())
       });
     } catch (e) {
@@ -1198,6 +1201,17 @@ const server = http.createServer(async (req, res) => {
     if (!user) return json(res, 401, {});
     if (payments.lastStatus(user) === 'new') await payments.checkUser(user);
     return json(res, 200, { status: payments.lastStatus(user), premium: !!user.premium });
+  }
+
+  if (p === '/api/da/ping' && req.method === 'GET') {
+    if (!user) return json(res, 401, {});
+    if (!da.enabled()) return json(res, 200, { ok: false, error: 'ключи не заданы' });
+    try {
+      const items = await da.list();
+      return json(res, 200, { ok: true, count: items.length, last: items.slice(0, 1) });
+    } catch (e) {
+      return json(res, 200, { ok: false, error: String(e.message || e).slice(0, 200) });
+    }
   }
 
   if (p === '/api/pay/check' && req.method === 'POST') {
