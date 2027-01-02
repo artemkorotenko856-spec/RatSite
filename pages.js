@@ -123,6 +123,8 @@ const SESSION = `<script>
 const ABOUT_GIF = '/Q3YHUd9e0CP7qXFh8.gif';
 
 const extra = `
+.da-code{display:inline-block;font:600 14px ui-monospace,monospace;letter-spacing:.14em;color:#fff;background:#141414;border:1px dashed #3a3a3a;padding:4px 10px;margin-top:6px;cursor:pointer;user-select:all}
+.da-code:hover{border-color:var(--acc);color:var(--acc)}
 .row:hover{background:#141414}
 .ua form{display:flex;gap:6px;align-items:center;margin:2px 0}
 .ua input{width:130px}
