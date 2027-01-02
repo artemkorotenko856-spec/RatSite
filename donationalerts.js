@@ -8,6 +8,8 @@ const TOKEN_URL = 'https://www.donationalerts.com/oauth/token';
 const API = 'https://www.donationalerts.com/api/v1';
 const CURRENCY = 'RUB';
 const AB = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const PREFIX = 'WR';
+const LEN = 10;
 
 let tok = '';
 let tokExp = 0;
@@ -21,16 +23,34 @@ const page = () => PAGE;
 const min = () => Math.max(1, Number(process.env.PAY_DA_MIN) || 50);
 const max = () => Math.max(min(), Number(process.env.PAY_DA_MAX) || 100000);
 
+function rnd(n) {
+  let c = '';
+  for (let i = 0; i < n; i++) c += AB[Math.floor(Math.random() * AB.length)];
+  return c;
+}
+
+// 12 символов, ~33^10 вариантов — коллизии практически исключены
 function mkCode(taken) {
-  for (;;) {
-    let c = 'WR';
-    for (let i = 0; i < 5; i++) c += AB[Math.floor(Math.random() * AB.length)];
+  for (let i = 0; i < 500; i++) {
+    const c = PREFIX + rnd(LEN);
     if (!taken || !taken.has(c)) return c;
   }
+  return PREFIX + rnd(LEN + 4);
 }
 
 function norm(s) {
   return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+// ссылка на страницу доната: сумма и код в поле сообщения
+function link(amount, code) {
+  const base = page();
+  const q = [];
+  const sum = Number(amount);
+  if (Number.isFinite(sum) && sum > 0) q.push('amount=' + encodeURIComponent(sum.toFixed(2)));
+  if (code) q.push('message=' + encodeURIComponent(String(code)));
+  if (!q.length) return base;
+  return base + (base.includes('?') ? '&' : '?') + q.join('&');
 }
 
 async function token() {
@@ -123,4 +143,4 @@ async function find(order) {
   return hit;
 }
 
-module.exports = { enabled, page, min, max, list, match, use, find, at, mkCode, norm };
+module.exports = { enabled, page, min, max, list, match, use, find, at, mkCode, norm, link };
