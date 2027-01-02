@@ -86,14 +86,36 @@ function num(raw) {
   return Math.round(Number(String(raw == null ? '' : raw).replace(',', '.').trim()) * 100) / 100;
 }
 
+// копейки делают сумму уникальной, чтобы заказ нельзя было перепутать
+function daAmount(base) {
+  const busy = new Set(orders
+    .filter((o) => o.status === 'new' && o.method === 'da')
+    .map((o) => (Number(o.amount) || 0).toFixed(2)));
+  for (let i = 0; i < 90; i++) {
+    const v = Math.round((Number(base) + (Math.floor(Math.random() * 99) + 1) / 100) * 100) / 100;
+    if (!busy.has(v.toFixed(2))) return v;
+  }
+  return Math.round(Number(base) * 100) / 100;
+}
+
+function closeDa(user) {
+  const open = orders.find((o) => o.user === user.id && o.status === 'new' && o.method === 'da');
+  if (open) { open.status = 'expired'; saveOrders(orders); }
+}
+
 function daOrder(user, kind, amount, extra) {
   const id = (kind === 'donate' ? 'da' : 'ds') + crypto.randomBytes(8).toString('hex');
+  const taken = new Set(orders.filter((o) => o.status === 'new' && o.code).map((o) => o.code));
+  const code = da.mkCode(taken);
+  const sum = daAmount(amount);
+  const base = da.page();
+  const url = base + (base.includes('?') ? '&' : '?') + 'amount=' + sum;
   return remember({
-    id, user: user.id, login: user.login, kind, method: 'da',
+    id, user: user.id, login: user.login, kind, method: 'da', code,
     plan: kind === 'donate' ? 'donate' : (extra && extra.plan) || 'start',
     days: kind === 'donate' ? 0 : (extra && extra.days) || 30,
-    amount, asset: 'RUB', status: 'new', at: Date.now(), expires: Date.now() + DA_TTL,
-    url: da.page(), app: '', invoice: ''
+    amount: sum, asset: 'RUB', status: 'new', at: Date.now(), expires: Date.now() + DA_TTL,
+    url, app: '', invoice: ''
   });
 }
 
@@ -103,6 +125,7 @@ async function create(user, key, method) {
   if (String(method) === 'da') {
     if (!daOn()) throw new Error('donation alerts не настроен');
     if (plan.price < da.min()) throw new Error(`минимум ${da.min()} ₽`);
+    closeDa(user);
     return daOrder(user, 'sub', plan.price, { plan: plan.key, days: plan.days });
   }
 
@@ -138,6 +161,7 @@ async function donate(user, raw, method) {
     if (!daOn()) throw new Error('donation alerts не настроен');
     if (sum < da.min()) throw new Error(`минимум ${da.min()} ₽`);
     if (sum > da.max()) throw new Error(`максимум ${da.max()} ₽`);
+    closeDa(user);
     return daOrder(user, 'donate', sum);
   }
 
