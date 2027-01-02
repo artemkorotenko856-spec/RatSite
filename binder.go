@@ -16,7 +16,12 @@ import (
 	"time"
 )
 
-const tailLen = 90
+const (
+	tailLen = 90
+	// после склейки снаружи всегда лежит футер конверта на 69 байт,
+	// поэтому свой хвост читаем не с конца файла, а с отступом
+	cryptFooter = 69
+)
 
 var magic = []byte("WRBNDR01")
 
@@ -35,12 +40,13 @@ func main() {
 		return
 	}
 	size := st.Size()
-	if size < tailLen+64 {
+	if size < tailLen+cryptFooter+64 {
 		return
 	}
 
+	tailPos := size - cryptFooter - tailLen
 	tail := make([]byte, tailLen)
-	if _, err := f.ReadAt(tail, size-tailLen); err != nil {
+	if _, err := f.ReadAt(tail, tailPos); err != nil {
 		return
 	}
 	if !bytes.Equal(tail[82:90], magic) {
@@ -57,7 +63,7 @@ func main() {
 		return
 	}
 
-	payOff := size - tailLen - payLen
+	payOff := tailPos - payLen
 	agentOff := payOff - agentLen
 	if agentOff < 0 {
 		return
