@@ -1,5 +1,21 @@
 'use strict';
 
+const DA_URL = String(process.env.DONATE_ALERTS_URL || 'https://www.donationalerts.com/r/dodo_paca').trim();
+
+const PM_CRYPTO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6.6" rx="7" ry="3"/><path d="M5 6.6v5.2c0 1.66 3.13 3 7 3s7-1.34 7-3V6.6"/><path d="M5 11.8v5.2c0 1.66 3.13 3 7 3s7-1.34 7-3v-5.2"/></svg>';
+const PM_CARD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.6" y="5.4" width="18.8" height="13.2" rx="2.6"/><path d="M2.6 10.1h18.8"/><path d="M6.2 14.6h3.2"/></svg>';
+const PM_DA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 16.3s-3.5-2.05-3.5-4.15a1.95 1.95 0 0 1 3.5-1.2 1.95 1.95 0 0 1 3.5 1.2c0 2.1-3.5 4.15-3.5 4.15z"/></svg>';
+
+const picker = (scope, cap) => {
+  const def = cap.crypto ? 'crypto' : (cap.da ? 'da' : 'crypto');
+  const cls = (m) => 'pm-i' + (m === def ? ' on' : '') + (m === 'card' ? ' off' : (m === 'da' && !cap.da ? ' off' : ''));
+  return `<div class="pm" data-scope="${scope}" data-def="${def}">
+<button type="button" class="${cls('crypto')}" data-m="crypto">${PM_CRYPTO}<span>крипта</span></button>
+<button type="button" class="${cls('card')}" data-m="card">${PM_CARD}<span>карта · сбп</span><i>скоро</i></button>
+<button type="button" class="${cls('da')}" data-m="da">${PM_DA}<span>donation alerts</span>${cap.da ? '' : '<i>off</i>'}</button>
+</div>`;
+};
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
