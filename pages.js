@@ -195,6 +195,38 @@ tbody tr.row{cursor:pointer}
 .st-head b{font:500 12px ui-monospace,monospace;color:#e8e8e8}
 .st-chart{display:block;width:100%;height:74px}
 .st-chart svg{display:block}
+.pay{position:fixed;inset:0;background:rgba(5,5,5,.92);display:flex;align-items:center;justify-content:center;padding:20px;z-index:9998}
+.pay[hidden]{display:none}
+.pay [hidden]{display:none!important}
+.pay-card{position:relative;width:100%;max-width:360px;background:#0b0b0b;border:1px solid #232323;border-radius:14px;padding:22px 20px;text-align:center}
+.pay-card.done{border-color:#2a4a33;animation:pay-pop .45s ease}
+@keyframes pay-pop{0%{transform:scale(.94)}60%{transform:scale(1.03)}100%{transform:scale(1)}}
+.pay-x{position:absolute;top:7px;right:9px;background:none;border:0;color:#6f6f6f;font:400 19px/1 Rubik,sans-serif;cursor:pointer}
+.pay-x:hover{color:#fff}
+.pay-ring{width:56px;height:56px;margin:4px auto 16px;border-radius:50%;border:2px solid #222;border-top-color:var(--acc);animation:pay-spin .9s linear infinite}
+@keyframes pay-spin{to{transform:rotate(360deg)}}
+.pay-ok{width:70px;height:70px;margin:2px auto 14px;display:block}
+.pay-ok circle{fill:none;stroke:#4ade80;stroke-width:3;stroke-dasharray:164;stroke-dashoffset:164;animation:pay-draw .55s ease forwards}
+.pay-ok path{fill:none;stroke:#4ade80;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:48;stroke-dashoffset:48;animation:pay-draw .35s .5s ease forwards}
+@keyframes pay-draw{to{stroke-dashoffset:0}}
+.pay-t{font:600 13px Rubik,sans-serif;letter-spacing:.02em;color:#eee}
+.pay-s{font:12px/1.6 Rubik,sans-serif;color:#8a8a8a;margin-top:6px}
+.pay-s b{color:#e8e8e8}
+.pay-qr{width:170px;height:170px;margin:14px auto 10px;background:#fff;border-radius:10px;padding:8px;box-sizing:content-box}
+.pay-qr svg{display:block;width:100%;height:100%}
+.pay-qr-load{display:flex;align-items:center;justify-content:center;height:100%;color:#999;font:12px Rubik,sans-serif}
+.pay-bar{height:3px;background:#191919;border-radius:2px;overflow:hidden;margin:12px 0 8px}
+.pay-bar i{display:block;height:100%;width:100%;background:var(--acc);transition:width 1s linear}
+.pay-tm{font:11px ui-monospace,monospace;color:#5f5f5f;min-height:14px}
+.pay-act{display:flex;gap:6px;margin-top:9px}
+.pay-act .btn{flex:1;font-size:10px;padding:8px 4px}
+.pay-hint{margin-top:12px;border:1px solid #3a2f12;background:#12100a;border-radius:8px;padding:10px;font:12px/1.6 Rubik,sans-serif;color:#d8b45a;text-align:left}
+.pay-hint b{color:#f0cf7a}
+.pay-hint a{color:#f0cf7a}
+.pay-in{display:flex;gap:6px;align-items:center;margin-top:10px}
+.pay-in input{flex:1;min-width:0;background:#0b0b0b;border:1px solid var(--line2);color:var(--fg);padding:8px 10px;font:13px ui-monospace,monospace;outline:none;border-radius:0}
+.pay-in span{font:500 10px Rubik,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#6f6f6f}
+.pay-in .btn{white-space:nowrap}
 `;
 
 const SNOW = `<script>
@@ -335,18 +367,26 @@ function paywall() {
 </div></div>`;
 }
 
-function shopPage(user, plans, err = '', ready = true) {
+function shopPage(user, plans, err = '', ready = true, donated = 0) {
   const until = Number(user.premiumUntil) || 0;
 
   const card = (p, hot) => `<div class="card" style="max-width:420px">
 <h3>${esc(p.title)}${hot ? ' · выгоднее' : ''}</h3>
 <div class="out">${p.days} дней доступа · <b>${p.price} ₽</b></div>
-<form method="post" action="/api/shop/buy" style="margin-top:10px">
-<input type="hidden" name="plan" value="${esc(p.key)}">
-<button class="btn pri wide"${ready ? '' : ' disabled'}>оплатить</button>
-</form></div>`;
+<button class="btn pri wide pay-go" data-plan="${esc(p.key)}" style="margin-top:10px"${ready ? '' : ' disabled'}>оплатить</button></div>`;
 
   const body = plans.map((p, i) => card(p, i === plans.length - 1)).join('');
+
+  const don = `<div class="card" style="max-width:420px">
+<h3>донат</h3>
+<div class="out">поддержать проект · любая сумма в USDT${donated > 0 ? ` · уже отправлено <b>${donated} USDT</b>` : ''}</div>
+<div class="pay-in">
+<input id="dn-amt" type="text" inputmode="decimal" placeholder="5" autocomplete="off" spellcheck="false"${ready ? '' : ' disabled'}>
+<span>usdt</span>
+<button class="btn pri" id="dn-go"${ready ? '' : ' disabled'}>задонатить</button>
+</div>
+<div class="out" style="margin-top:8px">подписку не продлевает, просто спасибо</div>
+</div>`;
 
   return head('магазин', user.accent, user.snow !== false) + `<body><div class="app">${sidebar(user, 'shop')}<main>
 <header class="top"><span class="pill">магазин</span><span class="pill">${ready ? 'crypto pay' : 'не настроено'}</span></header>
@@ -355,25 +395,292 @@ function shopPage(user, plans, err = '', ready = true) {
 ${err ? `<div class="err" style="margin-bottom:12px">${esc(err)}</div>` : ''}
 <div class="card" style="max-width:420px;margin-bottom:16px">
 <div class="out">статус: <b>${user.premium ? 'активна' : 'нет'}</b>${user.premium ? ` · ${esc(user.plan || '—')} · осталось <b class="left" data-until="${until}">${fmtLeft(until)}</b>` : ''}</div>
-<div class="out" style="margin-top:8px">оплата в крипте через telegram, подписка включается сама и снимается по истечении срока</div>
-<div class="out" id="wait" style="margin-top:8px;display:none">ждём подтверждение платежа…</div>
+<div class="out" style="margin-top:8px">оплата в крипте через telegram: ссылка или qr. подписка включается сама и снимается по истечении срока</div>
 </div>
 ${body}
+${don}
 <div class="out" style="margin-top:14px">оплатил, а доступа нет? <a href="/app/settings?tab=sub">страница подписки</a> → «проверить оплату»</div>
 </div></main></div>${user.snow !== false ? SNOW : ''}
+<div class="pay" id="pay" hidden>
+<div class="pay-card" id="pay-card">
+<button class="pay-x" id="pay-x" title="закрыть">×</button>
+<div class="pay-ring" id="pay-ring"></div>
+<svg class="pay-ok" id="pay-ok" viewBox="0 0 64 64" hidden><circle cx="32" cy="32" r="26"/><path d="M20 33.5 L28.5 42 L44 24"/></svg>
+<div class="pay-t" id="pay-t">ожидание оплаты</div>
+<div class="pay-s" id="pay-s">создаём счёт…</div>
+<div class="pay-qr" id="pay-qr" hidden></div>
+<div class="pay-bar" id="pay-bar"><i></i></div>
+<div class="pay-tm" id="pay-tm"></div>
+<div class="pay-act" id="pay-act">
+<button class="btn pri" id="pay-open">открыть telegram</button>
+<button class="btn" id="pay-copy">копировать ссылку</button>
+</div>
+<div class="pay-act" id="pay-act2">
+<button class="btn" id="pay-check">проверить оплату</button>
+</div>
+<div class="pay-hint" id="pay-hint" hidden>
+<div id="pay-hint-t"></div>
+<button class="btn pri wide" id="pay-retry" style="margin-top:8px">оплатить заново</button>
+</div>
+</div>
+</div>
 <script>
-let tick = 0;
-${LEFT_TICK.replace(/<\/?script>/g, '')}
-setInterval(async () => {
-  if (++tick > 90) return;
-  try {
-    const r = await fetch('/api/shop/status');
-    if (!r.ok) return;
-    const j = await r.json();
-    if (j.status === 'new') document.getElementById('wait').style.display = 'block';
-    if (j.premium) location.href = '/app/shop';
-  } catch {}
-}, 4000);
+(function(){
+  var pay = document.getElementById('pay');
+  var card = document.getElementById('pay-card');
+  var ring = document.getElementById('pay-ring');
+  var ok = document.getElementById('pay-ok');
+  var t = document.getElementById('pay-t');
+  var s = document.getElementById('pay-s');
+  var qr = document.getElementById('pay-qr');
+  var bar = document.getElementById('pay-bar').firstElementChild;
+  var tm = document.getElementById('pay-tm');
+  var hint = document.getElementById('pay-hint');
+  var hintT = document.getElementById('pay-hint-t');
+  var act = document.getElementById('pay-act');
+  var act2 = document.getElementById('pay-act2');
+  var btnOpen = document.getElementById('pay-open');
+  var btnCopy = document.getElementById('pay-copy');
+  var btnCheck = document.getElementById('pay-check');
+  var btnRetry = document.getElementById('pay-retry');
+  var btnX = document.getElementById('pay-x');
+  var dnAmt = document.getElementById('dn-amt');
+  var dnGo = document.getElementById('dn-go');
+
+  var cur = null, left = 0, tot = 0, tickT = null, watchT = null, pollT = null, seen = false;
+
+  function stop(){
+    clearInterval(tickT); clearTimeout(watchT); clearTimeout(pollT);
+    tickT = watchT = pollT = null;
+  }
+
+  var qrLib = null;
+  function lib(){
+    if (window.qrcode) return Promise.resolve();
+    if (qrLib) return qrLib;
+    qrLib = new Promise(function(good, bad){
+      var el = document.createElement('script');
+      el.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+      el.onload = good;
+      el.onerror = bad;
+      document.head.appendChild(el);
+    });
+    return qrLib;
+  }
+
+  function drawQr(url){
+    qr.hidden = false;
+    qr.innerHTML = '<div class="pay-qr-load">qr…</div>';
+    lib().then(function(){
+      var q = window.qrcode(0, 'M');
+      q.addData(url);
+      q.make();
+      var n = q.getModuleCount(), cells = '', r, c;
+      for (r = 0; r < n; r++) {
+        for (c = 0; c < n; c++) {
+          if (q.isDark(r, c)) cells += '<rect x="' + c + '" y="' + r + '" width="1" height="1"/>';
+        }
+      }
+      qr.innerHTML = '<svg viewBox="0 0 ' + n + ' ' + n + '" shape-rendering="crispEdges">' +
+        '<rect width="' + n + '" height="' + n + '" fill="#fff"/>' +
+        '<g fill="#0b0b0b">' + cells + '</g></svg>';
+    }).catch(function(){ qr.hidden = true; });
+  }
+
+  function say(html){
+    hint.hidden = false;
+    hintT.innerHTML = html;
+  }
+
+  function arm(){
+    clearTimeout(watchT);
+    if (seen) return;
+    watchT = setTimeout(function(){
+      if (seen || !cur || cur.status !== 'new') return;
+      say('ссылка не открылась? включи <b>ВПН</b> и начни оплату заново — либо отсканируй qr телефоном');
+    }, 7000);
+  }
+
+  function tick(){
+    left -= 1000;
+    if (left <= 0) { bar.style.width = '0%'; tm.textContent = 'счёт истёк'; return; }
+    bar.style.width = (left / tot * 100).toFixed(1) + '%';
+    var m = Math.floor(left / 60000), sec = Math.floor(left % 60000 / 1000);
+    tm.textContent = 'счёт истекает через ' + m + ':' + (sec < 10 ? '0' : '') + sec;
+  }
+
+  function reset(){
+    stop();
+    cur = null;
+    seen = false;
+    ring.hidden = false;
+    ok.hidden = true;
+    qr.hidden = true;
+    qr.innerHTML = '';
+    hint.hidden = true;
+    act.hidden = false;
+    act2.hidden = false;
+    card.classList.remove('done');
+    bar.style.width = '100%';
+    tm.textContent = '';
+    t.textContent = 'ожидание оплаты';
+    s.textContent = 'создаём счёт…';
+    pay.hidden = false;
+  }
+
+  function done(){
+    stop();
+    var don = !!(cur && cur.kind === 'donate');
+    if (cur) cur.status = 'paid';
+    ring.hidden = true;
+    qr.hidden = true;
+    hint.hidden = true;
+    act.hidden = true;
+    act2.hidden = true;
+    ok.hidden = false;
+    card.classList.add('done');
+    t.textContent = 'успешная оплата';
+    s.textContent = don ? 'спасибо за поддержку проекта' : 'подписка активна, открываем панель…';
+    tm.textContent = '';
+    bar.style.width = '100%';
+    if (!don) setTimeout(function(){ location.href = '/app'; }, 2400);
+  }
+
+  function expired(){
+    stop();
+    if (cur) cur.status = 'expired';
+    ring.hidden = true;
+    qr.hidden = true;
+    act.hidden = true;
+    act2.hidden = true;
+    t.textContent = 'счёт истёк';
+    s.textContent = 'время на оплату вышло';
+    tm.textContent = '';
+    say('если оплата всё же прошла — проверь на <a href="/app/settings?tab=sub">странице подписки</a>');
+  }
+
+  function failed(msg){
+    stop();
+    ring.hidden = true;
+    qr.hidden = true;
+    act.hidden = true;
+    act2.hidden = true;
+    t.textContent = 'не удалось создать счёт';
+    s.textContent = msg || 'проверь связь';
+    say('включи <b>ВПН</b> и начни оплату заново');
+  }
+
+  function poll(){
+    if (!cur || cur.status !== 'new') return;
+    fetch('/api/shop/order?id=' + encodeURIComponent(cur.id))
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){
+        if (!cur || cur.status !== 'new' || !j) return;
+        if (j.status === 'paid') return done();
+        if (j.status === 'expired' || j.status === 'orphan') return expired();
+        pollT = setTimeout(poll, 3000);
+      })
+      .catch(function(){ if (cur && cur.status === 'new') pollT = setTimeout(poll, 4000); });
+  }
+
+  function start(opts){
+    opts = opts || {};
+    var don = opts.kind === 'donate';
+    var path = don ? '/api/shop/donate' : '/api/shop/buy';
+    var body = don ? { amount: opts.amount } : { plan: opts.plan };
+    reset();
+    var win = null;
+    try { win = window.open('', '_blank'); } catch (e) {}
+    fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function(r){ return r.json(); }).then(function(j){
+      if (!j || !j.ok) {
+        try { if (win) win.close(); } catch (e) {}
+        return failed(j && j.error);
+      }
+      cur = {
+        id: j.id, kind: don ? 'donate' : 'sub',
+        plan: don ? 'donate' : j.plan,
+        amount: j.amount, unit: j.unit || (don ? 'USDT' : 'RUB'),
+        url: j.url, status: 'new'
+      };
+      s.innerHTML = 'счёт на <b>' + cur.amount + ' ' + cur.unit + '</b> готов<br>оплати в telegram — статус обновится сам';
+      try { if (win) win.location.replace(j.url); } catch (e) {}
+      drawQr(j.url);
+      tot = Math.max(60000, Number(j.until) || 3600000);
+      left = tot;
+      tick();
+      tickT = setInterval(tick, 1000);
+      arm();
+      poll();
+    }).catch(function(){
+      try { if (win) win.close(); } catch (e) {}
+      failed('сеть недоступна');
+    });
+  }
+
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden || !cur || cur.status !== 'new') return;
+    seen = true;
+    clearTimeout(watchT);
+  });
+  window.addEventListener('focus', function(){
+    if (!cur || cur.status !== 'new') return;
+    seen = true;
+    clearTimeout(watchT);
+  });
+
+  btnOpen.onclick = function(){ if (cur) window.open(cur.url, '_blank'); };
+  btnCopy.onclick = function(){
+    if (!cur) return;
+    var good = function(){
+      btnCopy.textContent = 'скопировано';
+      setTimeout(function(){ btnCopy.textContent = 'копировать ссылку'; }, 1500);
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(cur.url).then(good).catch(function(){});
+    else window.prompt('ссылка на оплату', cur.url);
+  };
+  btnCheck.onclick = function(){
+    if (!cur) return;
+    btnCheck.textContent = 'проверяю…';
+    fetch('/api/shop/order?id=' + encodeURIComponent(cur.id))
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        btnCheck.textContent = 'проверить оплату';
+        if (j && j.status === 'paid') return done();
+        if (j && (j.status === 'expired' || j.status === 'orphan')) return expired();
+        s.innerHTML = 'платёж пока не подтверждён, ждём';
+      })
+      .catch(function(){ btnCheck.textContent = 'проверить оплату'; });
+  };
+  btnRetry.onclick = function(){
+    if (!cur) return;
+    start({ kind: cur.kind, plan: cur.plan, amount: cur.amount });
+  };
+  btnX.onclick = function(){ stop(); pay.hidden = true; cur = null; };
+
+  var gos = document.querySelectorAll('.pay-go');
+  for (var i = 0; i < gos.length; i++) gos[i].onclick = function(){ start({ kind: 'sub', plan: this.dataset.plan }); };
+
+  if (dnGo) dnGo.onclick = function(){
+    var raw = String(dnAmt.value || '').replace(',', '.').trim();
+    var sum = Number(raw);
+    if (!raw || !isFinite(sum) || sum <= 0) { dnAmt.focus(); return; }
+    start({ kind: 'donate', amount: Math.round(sum * 100) / 100 });
+  };
+  if (dnAmt) dnAmt.onkeydown = function(e){ if (e.key === 'Enter' && dnGo) dnGo.click(); };
+
+  var n = 0;
+  setInterval(function(){
+    if (!pay.hidden) return;
+    if (++n > 90) return;
+    fetch('/api/shop/status').then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      if (j && j.premium) location.reload();
+    }).catch(function(){});
+  }, 5000);
+})();
 </script></body></html>`;
 }
 
@@ -479,7 +786,7 @@ function openMenu(x, y, id) {
   };
   add('disconnect', () => act(id, 'kill'));
   add('uninstall', () => {
-    if (confirm('Удалить клиент с машины? Папка %TEMP%\\webrat тоже будет удалена.')) uninstall(id);
+    if (confirm('Удалить клиент с машины? Папка %TEMP%\\\\webrat тоже будет удалена.')) uninstall(id);
   }, true);
   menu.hidden = false;
   menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + 'px';
