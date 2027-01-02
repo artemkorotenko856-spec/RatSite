@@ -954,6 +954,7 @@ document.addEventListener('input', save);
 document.addEventListener('change', save);
 
 load();
+document.getElementById('vm').checked = true;
 syncHook();
 
 const out = document.getElementById('out');
