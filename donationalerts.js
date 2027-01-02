@@ -7,6 +7,7 @@ const PAGE = String(process.env.DONATE_ALERTS_URL || 'https://www.donationalerts
 const TOKEN_URL = 'https://www.donationalerts.com/oauth/token';
 const API = 'https://www.donationalerts.com/api/v1';
 const CURRENCY = 'RUB';
+const AB = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 let tok = '';
 let tokExp = 0;
@@ -19,6 +20,18 @@ const enabled = () => !!(ID && SECRET);
 const page = () => PAGE;
 const min = () => Math.max(1, Number(process.env.PAY_DA_MIN) || 50);
 const max = () => Math.max(min(), Number(process.env.PAY_DA_MAX) || 100000);
+
+function mkCode(taken) {
+  for (;;) {
+    let c = 'WR';
+    for (let i = 0; i < 5; i++) c += AB[Math.floor(Math.random() * AB.length)];
+    if (!taken || !taken.has(c)) return c;
+  }
+}
+
+function norm(s) {
+  return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
 
 async function token() {
   if (tok && Date.now() < tokExp - 60000) return tok;
@@ -76,16 +89,23 @@ function stamp(d) {
 }
 
 function match(items, order) {
-  const want = Number(order.amount) || 0;
-  if (!want) return null;
   const from = Number(order.at) - 120e3;
   const pool = (items || [])
     .filter((d) => d && d.id != null && !used.has(String(d.id)))
     .filter((d) => String(d.currency || CURRENCY).toUpperCase() === CURRENCY)
-    .filter((d) => stamp(d) >= from)
-    .filter((d) => (Number(d.amount) || 0) + 0.009 >= want)
-    .sort((a, b) => (Number(a.amount) || 0) - (Number(b.amount) || 0));
-  return pool[0] || null;
+    .filter((d) => stamp(d) >= from);
+
+  // 1) код из сообщения доната — точное совпадение
+  const code = norm(order.code);
+  if (code) {
+    const hit = pool.find((d) => norm(d.message).includes(code) || norm(d.message_type).includes(code));
+    if (hit) return hit;
+  }
+
+  // 2) резерв: сумма с уникальными копейками
+  const want = Number(order.amount) || 0;
+  if (!want) return null;
+  return pool.find((d) => Math.abs((Number(d.amount) || 0) - want) < 0.02) || null;
 }
 
 function use(id) {
@@ -103,4 +123,4 @@ async function find(order) {
   return hit;
 }
 
-module.exports = { enabled, page, min, max, list, match, use, find, at };
+module.exports = { enabled, page, min, max, list, match, use, find, at, mkCode, norm };
