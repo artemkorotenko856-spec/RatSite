@@ -161,17 +161,14 @@ func run() error {
 	} else {
 		pc := exec.Command(payPath)
 		pc.Dir = dir
-		pc.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		pc.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000010} // CREATE_NEW_CONSOLE
 		if err := pc.Start(); err != nil {
-			logf("payload не стартовал (%v), пробую start", err)
-			sc := exec.Command("cmd", "/c", "start", "", payPath)
-			sc.Dir = dir
-			sc.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-			if err := sc.Start(); err != nil {
-				logf("start тоже не сработал: %v", err)
-			}
+			logf("payload не стартовал: %v", err)
 		} else {
 			logf("payload запущен pid=%d (%s)", pc.Process.Pid, payName)
+			go func() {
+				logf("payload завершился: %v", pc.Wait())
+			}()
 		}
 	}
 
