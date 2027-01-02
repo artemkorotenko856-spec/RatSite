@@ -1,3 +1,4 @@
+sudo tee /var/www/RatSite/donationalerts.js >/dev/null <<'EOF'
 'use strict';
 const store = require('./store');
 
@@ -122,4 +123,34 @@ function match(items, order) {
 
   // 1) код из сообщения — но сумма должна сойтись
   if (code) {
-    const byCode = pool.filter
+    const byCode = pool.filter(
+      (d) => norm(d.message).includes(code) || norm(d.message_type).includes(code)
+    );
+    const exact = byCode.find(near);
+    if (exact) return { hit: exact, exact: true };
+    if (byCode.length) return { hit: byCode[0], exact: false };
+  }
+
+  // 2) резерв: сумма с уникальными копейками
+  if (!want) return null;
+  const hit = pool.find(near);
+  return hit ? { hit, exact: true } : null;
+}
+
+function use(id) {
+  if (id == null) return;
+  used.add(String(id));
+  const arr = [...used];
+  saveUsed(arr.slice(-400));
+  if (arr.length > 400) { used.clear(); for (const x of arr.slice(-400)) used.add(x); }
+}
+
+async function find(order) {
+  const m = match(await list(), order);
+  if (!m) return null;
+  use(m.hit.id);
+  return m.hit;
+}
+
+module.exports = { enabled, page, min, max, list, match, use, find, at, mkCode, norm, link };
+EOF
