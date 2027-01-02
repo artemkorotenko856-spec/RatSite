@@ -1,0 +1,106 @@
+'use strict';
+const store = require('./store');
+
+const ID = String(process.env.DA_CLIENT_ID || '').trim();
+const SECRET = String(process.env.DA_CLIENT_SECRET || '').trim();
+const PAGE = String(process.env.DONATE_ALERTS_URL || 'https://www.donationalerts.com/r/dodo_paca').trim();
+const TOKEN_URL = 'https://www.donationalerts.com/oauth/token';
+const API = 'https://www.donationalerts.com/api/v1';
+const CURRENCY = 'RUB';
+
+let tok = '';
+let tokExp = 0;
+let lock = null;
+
+const used = new Set(store.read('da-used.json', []).map(String));
+const saveUsed = store.writer('da-used.json', 200);
+
+const enabled = () => !!(ID && SECRET);
+const page = () => PAGE;
+const min = () => Math.max(1, Number(process.env.PAY_DA_MIN) || 50);
+const max = () => Math.max(min(), Number(process.env.PAY_DA_MAX) || 100000);
+
+async function token() {
+  if (tok && Date.now() < tokExp - 60000) return tok;
+  if (lock) return lock;
+  lock = (async () => {
+    const body = new URLSearchParams({
+      grant_type: 'client_credentials',
+      client_id: ID,
+      client_secret: SECRET,
+      scope: 'oauth-user-show oauth-donation-index'
+    });
+    const r = await fetch(TOKEN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body,
+      signal: AbortSignal.timeout(15000)
+    });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j || !j.access_token) {
+      throw new Error('donationalerts: ' + ((j && (j.message || j.error_description)) || ('token ' + r.status)));
+    }
+    tok = String(j.access_token);
+    tokExp = Date.now() + (Number(j.expires_in) || 3600) * 1000;
+    return tok;
+  })().finally(() => { lock = null; });
+  return lock;
+}
+
+async function list() {
+  const at = await token();
+  const r = await fetch(`${API}/alerts/donations`, {
+    headers: { authorization: 'Bearer ' + at, accept: 'application/json' },
+    signal: AbortSignal.timeout(15000)
+  });
+  const j = await r.json().catch(() => null);
+  if (r.status === 401) { tok = ''; tokExp = 0; throw new Error('donationalerts: токен отклонён'); }
+  if (!r.ok || !j) throw new Error('donationalerts: список донатов не получен');
+  const data = j.data || j.donations || j;
+  return Array.isArray(data) ? data : [];
+}
+
+function at(ms) {
+  const d = new Date(Number(ms) || 0);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ` +
+    `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+}
+
+function stamp(d) {
+  const raw = String(d.created_at || d.createdAt || '');
+  if (!raw) return 0;
+  const iso = raw.includes('T') ? raw : raw.replace(' ', 'T') + 'Z';
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : 0;
+}
+
+function match(items, order) {
+  const want = Number(order.amount) || 0;
+  if (!want) return null;
+  const from = Number(order.at) - 120e3;
+  const pool = (items || [])
+    .filter((d) => d && d.id != null && !used.has(String(d.id)))
+    .filter((d) => String(d.currency || CURRENCY).toUpperCase() === CURRENCY)
+    .filter((d) => stamp(d) >= from)
+    .filter((d) => (Number(d.amount) || 0) + 0.009 >= want)
+    .sort((a, b) => (Number(a.amount) || 0) - (Number(b.amount) || 0));
+  return pool[0] || null;
+}
+
+function use(id) {
+  if (id == null) return;
+  used.add(String(id));
+  const arr = [...used];
+  saveUsed(arr.slice(-400));
+  if (arr.length > 400) { used.clear(); for (const x of arr.slice(-400)) used.add(x); }
+}
+
+async function find(order) {
+  const hit = match(await list(), order);
+  if (!hit) return null;
+  use(hit.id);
+  return hit;
+}
+
+module.exports = { enabled, page, min, max, list, match, use, find, at };
