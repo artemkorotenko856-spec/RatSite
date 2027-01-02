@@ -1145,18 +1145,51 @@ const server = http.createServer(async (req, res) => {
   // ---- магазин и оплата ----
   if (p === '/app/shop' && req.method === 'GET') {
     if (!user) return redirect(res, '/login');
-    return html(res, 200, pages.shopPage(user, payments.plans(), url.searchParams.get('err') || '', payments.enabled()));
+    return html(res, 200, pages.shopPage(
+      user, payments.plans(), url.searchParams.get('err') || '', payments.enabled(), payments.donated(user)
+    ));
   }
 
   if (p === '/api/shop/buy' && req.method === 'POST') {
-    if (!user) return redirect(res, '/login');
+    if (!user) return json(res, 401, { error: 'auth' });
     const b = await readBody(req);
     try {
       const o = await payments.create(user, String(b.plan || 'start'));
-      return redirect(res, o.url);
+      return json(res, 200, {
+        ok: true, id: o.id, kind: 'sub', plan: o.plan, amount: o.amount, unit: o.asset,
+        url: o.url, app: o.app || '', until: Math.max(0, (o.expires || 0) - Date.now())
+      });
     } catch (e) {
-      return redirect(res, '/app/shop?err=' + encodeURIComponent(String(e.message || e).slice(0, 160)));
+      return json(res, 500, { ok: false, error: String(e.message || e).slice(0, 160) });
     }
+  }
+
+  if (p === '/api/shop/donate' && req.method === 'POST') {
+    if (!user) return json(res, 401, { error: 'auth' });
+    const b = await readBody(req);
+    try {
+      const o = await payments.donate(user, b.amount);
+      return json(res, 200, {
+        ok: true, id: o.id, kind: 'donate', plan: 'donate', amount: o.amount, unit: o.asset,
+        url: o.url, app: o.app || '', until: Math.max(0, (o.expires || 0) - Date.now())
+      });
+    } catch (e) {
+      return json(res, 400, { ok: false, error: String(e.message || e).slice(0, 160) });
+    }
+  }
+
+  if (p === '/api/shop/order' && req.method === 'GET') {
+    if (!user) return json(res, 401, {});
+    const o = payments.mine(user, url.searchParams.get('id') || '');
+    if (!o) return json(res, 404, { error: 'счёт не найден' });
+    if (o.status === 'new') await payments.poll(o);
+    const fresh = payments.get(o.id) || o;
+    return json(res, 200, {
+      status: fresh.status,
+      kind: fresh.kind || 'sub',
+      premium: !!db.findById(user.id)?.premium,
+      until: Math.max(0, (fresh.expires || 0) - Date.now())
+    });
   }
 
   if (p === '/api/shop/status' && req.method === 'GET') {
