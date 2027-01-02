@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const store = require('./store');
 const db = require('./db');
+const da = require('./donationalerts');
 
 const TOKEN = String(process.env.CB_TOKEN || '').trim();
 const API = 'https://pay.crypt.bot/api';
@@ -13,6 +14,7 @@ const DONATE_MAX = Math.max(DONATE_MIN, Number(process.env.PAY_DONATE_MAX) || 10
 const DAY = 864e5;
 const KEEP = 500;
 const TTL = 3600e3;
+const DA_TTL = 1800e3;
 
 const PLANS = {
   start: { key: 'start', title: 'start', price: Math.max(1, Number(process.env.PAY_PRICE_START) || 149), days: 30 },
@@ -23,6 +25,9 @@ let orders = store.read('orders.json', []).filter((o) => o && o.id);
 const saveOrders = store.writer('orders.json', 300);
 
 const enabled = () => !!TOKEN;
+const daOn = () => da.enabled();
+const capabilities = () => ({ crypto: enabled(), card: false, da: daOn() });
+const daPage = () => da.page();
 const plans = () => Object.values(PLANS).map(({ key, title, price, days }) => ({ key, title, price, days }));
 const get = (id) => orders.find((o) => o.id === id) || null;
 const mine = (user, id) => {
@@ -31,7 +36,10 @@ const mine = (user, id) => {
 };
 const openOf = (user) => orders.find((o) => o.user === user.id && o.status === 'new') || null;
 const donated = (user) => orders
-  .filter((o) => o.user === user.id && o.kind === 'donate' && o.status === 'paid')
+  .filter((o) => o.user === user.id && o.kind === 'donate' && o.status === 'paid' && o.method !== 'da')
+  .reduce((s, o) => s + (Number(o.amount) || 0), 0);
+const donatedRub = (user) => orders
+  .filter((o) => o.user === user.id && o.kind === 'donate' && o.status === 'paid' && o.method === 'da')
   .reduce((s, o) => s + (Number(o.amount) || 0), 0);
 
 async function api(method, body) {
@@ -74,9 +82,31 @@ function pickUrl(inv) {
   return url;
 }
 
-async function create(user, key) {
-  if (!enabled()) throw new Error('оплата не настроена');
+function num(raw) {
+  return Math.round(Number(String(raw == null ? '' : raw).replace(',', '.').trim()) * 100) / 100;
+}
+
+function daOrder(user, kind, amount, extra) {
+  const id = (kind === 'donate' ? 'da' : 'ds') + crypto.randomBytes(8).toString('hex');
+  return remember({
+    id, user: user.id, login: user.login, kind, method: 'da',
+    plan: kind === 'donate' ? 'donate' : (extra && extra.plan) || 'start',
+    days: kind === 'donate' ? 0 : (extra && extra.days) || 30,
+    amount, asset: 'RUB', status: 'new', at: Date.now(), expires: Date.now() + DA_TTL,
+    url: da.page(), app: '', invoice: ''
+  });
+}
+
+async function create(user, key, method) {
   const plan = PLANS[String(key)] || PLANS.start;
+
+  if (String(method) === 'da') {
+    if (!daOn()) throw new Error('donation alerts не настроен');
+    if (plan.price < da.min()) throw new Error(`минимум ${da.min()} ₽`);
+    return daOrder(user, 'sub', plan.price, { plan: plan.key, days: plan.days });
+  }
+
+  if (!enabled()) throw new Error('оплата не настроена');
   const id = 'wr' + crypto.randomBytes(8).toString('hex');
 
   const body = {
@@ -92,17 +122,26 @@ async function create(user, key) {
   const inv = await api('createInvoice', body);
 
   return remember({
-    id, user: user.id, login: user.login, kind: 'sub', plan: plan.key, days: plan.days,
+    id, user: user.id, login: user.login, kind: 'sub', method: 'crypto',
+    plan: plan.key, days: plan.days,
     amount: plan.price, asset: ASSET || FIAT, status: 'new', at: Date.now(), expires: Date.now() + TTL,
     invoice: String(inv.invoice_id), url: pickUrl(inv),
     app: String(inv.mini_app_invoice_url || inv.web_app_invoice_url || '')
   });
 }
 
-async function donate(user, raw) {
+async function donate(user, raw, method) {
+  const sum = num(raw);
+  if (!Number.isFinite(sum) || sum <= 0) throw new Error('нужна сумма');
+
+  if (String(method) === 'da') {
+    if (!daOn()) throw new Error('donation alerts не настроен');
+    if (sum < da.min()) throw new Error(`минимум ${da.min()} ₽`);
+    if (sum > da.max()) throw new Error(`максимум ${da.max()} ₽`);
+    return daOrder(user, 'donate', sum);
+  }
+
   if (!enabled()) throw new Error('оплата не настроена');
-  const sum = Math.round(Number(String(raw == null ? '' : raw).replace(',', '.').trim()) * 100) / 100;
-  if (!Number.isFinite(sum) || sum <= 0) throw new Error('нужна сумма в ' + DONATE_ASSET);
   if (sum < DONATE_MIN) throw new Error(`минимум ${DONATE_MIN} ${DONATE_ASSET}`);
   if (sum > DONATE_MAX) throw new Error(`максимум ${DONATE_MAX} ${DONATE_ASSET}`);
 
@@ -118,7 +157,8 @@ async function donate(user, raw) {
   });
 
   return remember({
-    id, user: user.id, login: user.login, kind: 'donate', plan: 'donate', days: 0,
+    id, user: user.id, login: user.login, kind: 'donate', method: 'crypto',
+    plan: 'donate', days: 0,
     amount: sum, asset: DONATE_ASSET, status: 'new', at: Date.now(), expires: Date.now() + TTL,
     invoice: String(inv.invoice_id), url: pickUrl(inv),
     app: String(inv.mini_app_invoice_url || inv.web_app_invoice_url || '')
@@ -126,31 +166,55 @@ async function donate(user, raw) {
 }
 
 async function poll(only) {
-  if (!enabled()) return false;
   const from = Date.now() - 3 * 3600e3;
   const list = (only ? [only] : orders)
-    .filter((o) => o && o.status === 'new' && o.invoice && o.at > from)
+    .filter((o) => o && o.status === 'new' && o.at > from)
     .slice(0, 20);
   if (!list.length) return false;
 
-  let got = null;
-  try {
-    const r = await fetch(`${API}/getInvoices?invoice_ids=${list.map((o) => o.invoice).join(',')}`, {
-      headers: { 'Crypto-Pay-API-Token': TOKEN },
-      signal: AbortSignal.timeout(15000)
-    });
-    const j = await r.json().catch(() => null);
-    if (!j || !j.ok) return false;
-    got = j.result.items || [];
-  } catch { return false; }
-
   let any = false;
-  for (const inv of got) {
-    const o = list.find((x) => x.invoice === String(inv.invoice_id));
-    if (!o) continue;
-    if (inv.status === 'paid') { if (markPaid(o)) any = true; }
-    else if (inv.status === 'expired') { o.status = 'expired'; saveOrders(orders); }
+
+  for (const o of list) {
+    if ((o.method || 'crypto') === 'da' && Date.now() > Number(o.expires || 0)) {
+      o.status = 'expired';
+      saveOrders(orders);
+    }
   }
+
+  const viaCrypto = list.filter((o) => (o.method || 'crypto') === 'crypto' && o.invoice && o.status === 'new');
+  if (viaCrypto.length && enabled()) {
+    let got = null;
+    try {
+      const r = await fetch(`${API}/getInvoices?invoice_ids=${viaCrypto.map((o) => o.invoice).join(',')}`, {
+        headers: { 'Crypto-Pay-API-Token': TOKEN },
+        signal: AbortSignal.timeout(15000)
+      });
+      const j = await r.json().catch(() => null);
+      if (j && j.ok) got = j.result.items || [];
+    } catch { got = null; }
+
+    for (const inv of got || []) {
+      const o = viaCrypto.find((x) => x.invoice === String(inv.invoice_id));
+      if (!o) continue;
+      if (inv.status === 'paid') { if (markPaid(o)) any = true; }
+      else if (inv.status === 'expired') { o.status = 'expired'; saveOrders(orders); }
+    }
+  }
+
+  const viaDa = list.filter((o) => o.method === 'da' && o.status === 'new');
+  if (viaDa.length && daOn()) {
+    try {
+      const items = await da.list();
+      for (const o of viaDa) {
+        const hit = da.match(items, o);
+        if (!hit) continue;
+        da.use(hit.id);
+        o.daId = String(hit.id);
+        if (markPaid(o)) any = true;
+      }
+    } catch {}
+  }
+
   return any;
 }
 
@@ -162,6 +226,7 @@ const lastStatus = (user) => {
 };
 
 module.exports = {
-  enabled, plans, create, donate, donated, get, mine, openOf, poll, checkUser, lastStatus,
+  enabled, daOn, capabilities, daPage, plans, create, donate, donated, donatedRub,
+  get, mine, openOf, poll, checkUser, lastStatus,
   DONATE_ASSET, DONATE_MIN, DONATE_MAX
 };
