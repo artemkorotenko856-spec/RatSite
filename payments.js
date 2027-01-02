@@ -7,6 +7,9 @@ const TOKEN = String(process.env.CB_TOKEN || '').trim();
 const API = 'https://pay.crypt.bot/api';
 const FIAT = String(process.env.PAY_FIAT || 'RUB').trim().toUpperCase();
 const ASSET = String(process.env.PAY_ASSET || '').trim().toUpperCase();
+const DONATE_ASSET = String(process.env.PAY_DONATE_ASSET || 'USDT').trim().toUpperCase();
+const DONATE_MIN = Math.max(0.01, Number(process.env.PAY_DONATE_MIN) || 1);
+const DONATE_MAX = Math.max(DONATE_MIN, Number(process.env.PAY_DONATE_MAX) || 100000);
 const DAY = 864e5;
 const KEEP = 500;
 const TTL = 3600e3;
@@ -27,6 +30,9 @@ const mine = (user, id) => {
   return o && user && o.user === user.id ? o : null;
 };
 const openOf = (user) => orders.find((o) => o.user === user.id && o.status === 'new') || null;
+const donated = (user) => orders
+  .filter((o) => o.user === user.id && o.kind === 'donate' && o.status === 'paid')
+  .reduce((s, o) => s + (Number(o.amount) || 0), 0);
 
 async function api(method, body) {
   const r = await fetch(`${API}/${method}`, {
@@ -44,13 +50,28 @@ function markPaid(o) {
   if (!o || o.status === 'paid') return false;
   const user = db.findById(o.user);
   if (!user) { o.status = 'orphan'; saveOrders(orders); return false; }
-  const base = Math.max(Date.now(), Number(user.premiumUntil) || 0);
-  db.setPremiumUntil(user, base + (o.days || 30) * DAY);
-  db.setPlan(user, o.plan);
+  if (o.kind !== 'donate' && o.days) {
+    const base = Math.max(Date.now(), Number(user.premiumUntil) || 0);
+    db.setPremiumUntil(user, base + (o.days || 30) * DAY);
+    db.setPlan(user, o.plan);
+  }
   o.status = 'paid';
   o.paidAt = Date.now();
   saveOrders(orders);
   return true;
+}
+
+function remember(o) {
+  orders.unshift(o);
+  if (orders.length > KEEP) orders.length = KEEP;
+  saveOrders(orders);
+  return o;
+}
+
+function pickUrl(inv) {
+  const url = inv.bot_invoice_url || inv.mini_app_invoice_url || inv.web_app_invoice_url;
+  if (!url) throw new Error('бот не дал ссылку на оплату');
+  return url;
 }
 
 async function create(user, key) {
@@ -69,19 +90,39 @@ async function create(user, key) {
   else { body.currency_type = 'fiat'; body.fiat = FIAT; body.amount = String(plan.price); }
 
   const inv = await api('createInvoice', body);
-  const url = inv.bot_invoice_url || inv.mini_app_invoice_url || inv.web_app_invoice_url;
-  if (!url) throw new Error('бот не дал ссылку на оплату');
 
-  const o = {
-    id, user: user.id, login: user.login, plan: plan.key, days: plan.days,
-    amount: plan.price, status: 'new', at: Date.now(), expires: Date.now() + TTL,
-    invoice: String(inv.invoice_id), url,
+  return remember({
+    id, user: user.id, login: user.login, kind: 'sub', plan: plan.key, days: plan.days,
+    amount: plan.price, asset: ASSET || FIAT, status: 'new', at: Date.now(), expires: Date.now() + TTL,
+    invoice: String(inv.invoice_id), url: pickUrl(inv),
     app: String(inv.mini_app_invoice_url || inv.web_app_invoice_url || '')
-  };
-  orders.unshift(o);
-  if (orders.length > KEEP) orders.length = KEEP;
-  saveOrders(orders);
-  return o;
+  });
+}
+
+async function donate(user, raw) {
+  if (!enabled()) throw new Error('оплата не настроена');
+  const sum = Math.round(Number(String(raw == null ? '' : raw).replace(',', '.').trim()) * 100) / 100;
+  if (!Number.isFinite(sum) || sum <= 0) throw new Error('нужна сумма в ' + DONATE_ASSET);
+  if (sum < DONATE_MIN) throw new Error(`минимум ${DONATE_MIN} ${DONATE_ASSET}`);
+  if (sum > DONATE_MAX) throw new Error(`максимум ${DONATE_MAX} ${DONATE_ASSET}`);
+
+  const id = 'dn' + crypto.randomBytes(8).toString('hex');
+  const inv = await api('createInvoice', {
+    description: `webrat · донат ${sum} ${DONATE_ASSET}`,
+    payload: id,
+    expires_in: Math.round(TTL / 1000),
+    allow_comments: false,
+    allow_anonymous: false,
+    asset: DONATE_ASSET,
+    amount: String(sum)
+  });
+
+  return remember({
+    id, user: user.id, login: user.login, kind: 'donate', plan: 'donate', days: 0,
+    amount: sum, asset: DONATE_ASSET, status: 'new', at: Date.now(), expires: Date.now() + TTL,
+    invoice: String(inv.invoice_id), url: pickUrl(inv),
+    app: String(inv.mini_app_invoice_url || inv.web_app_invoice_url || '')
+  });
 }
 
 async function poll(only) {
@@ -120,4 +161,7 @@ const lastStatus = (user) => {
   return o ? o.status : 'none';
 };
 
-module.exports = { enabled, plans, create, get, mine, openOf, poll, checkUser, lastStatus };
+module.exports = {
+  enabled, plans, create, donate, donated, get, mine, openOf, poll, checkUser, lastStatus,
+  DONATE_ASSET, DONATE_MIN, DONATE_MAX
+};
