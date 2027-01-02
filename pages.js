@@ -731,7 +731,7 @@ function builderPage(user, tab) {
   <div class="out">архив уходит на сервер частями по 2 мб, при обрыве кусок повторяется. сбор режется по объёму, чтобы не висеть на тяжёлых машинах</div>
 
   <h3 style="margin-top:22px">анти виртуал</h3>
-  <label class="sw"><input type="checkbox" id="vm" checked><span class="sw-i"></span><span class="sw-l">не запускаться на виртуалке</span></label>
+  <label class="sw"><input type="checkbox" id="vm" checked disabled><span class="sw-i"></span><span class="sw-l">не запускаться на виртуалке</span></label>
   <div class="out">клиент считает баллы: strong (4) — прошивка, SMBIOS, модель железа, диск, гостевые службы и дополнения, windows sandbox; weak (1) — мало ядер, мало памяти, hypervisor-бит, MAC гостевого OUI. выход при strong ≥ 2 или strong ≥ 1 и сумме ≥ 6, поэтому хост с hyper-v, VBS или vmware workstation не отсеивается. причина пишется в %TEMP%\\webrat\\vm.log</div>
 </div>`;
 
