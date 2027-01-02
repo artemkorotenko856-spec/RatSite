@@ -780,14 +780,11 @@ ${don}
   };
   if (dnAmt) dnAmt.onkeydown = function(e){ if (e.key === 'Enter' && dnGo) dnGo.click(); };
 
-  var n = 0;
-  setInterval(function(){
-    if (!pay.hidden) return;
-    if (++n > 90) return;
-    fetch('/api/shop/status').then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
-      if (j && j.premium) location.reload();
-    }).catch(function(){});
-  }, 5000);
+  function go() {
+    var p = document.getElementById('pay');
+    if (p && !p.hidden) { setTimeout(go, 3000); return; }
+    location.reload();
+  }
 })();
 </script></body></html>`;
 }
