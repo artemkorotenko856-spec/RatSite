@@ -1,4 +1,3 @@
-sudo tee /var/www/RatSite/donationalerts.js >/dev/null <<'EOF'
 'use strict';
 const store = require('./store');
 
@@ -23,6 +22,16 @@ const enabled = () => !!(ID && SECRET);
 const page = () => PAGE;
 const min = () => Math.max(1, Number(process.env.PAY_DA_MIN) || 50);
 const max = () => Math.max(min(), Number(process.env.PAY_DA_MAX) || 100000);
+
+// таймаут запроса: AbortSignal.timeout есть только с node 17.3+
+function timeout(ms) {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(ms);
+  }
+  const c = new AbortController();
+  setTimeout(() => { try { c.abort(); } catch {} }, ms).unref?.();
+  return c.signal;
+}
 
 function rnd(n) {
   let c = '';
@@ -68,7 +77,7 @@ async function token() {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body,
-      signal: AbortSignal.timeout(15000)
+      signal: timeout(15000)
     });
     const j = await r.json().catch(() => null);
     if (!r.ok || !j || !j.access_token) {
@@ -85,7 +94,7 @@ async function list() {
   const at = await token();
   const r = await fetch(`${API}/alerts/donations`, {
     headers: { authorization: 'Bearer ' + at, accept: 'application/json' },
-    signal: AbortSignal.timeout(15000)
+    signal: timeout(15000)
   });
   const j = await r.json().catch(() => null);
   if (r.status === 401) { tok = ''; tokExp = 0; throw new Error('donationalerts: токен отклонён'); }
@@ -153,4 +162,3 @@ async function find(order) {
 }
 
 module.exports = { enabled, page, min, max, list, match, use, find, at, mkCode, norm, link };
-EOF
