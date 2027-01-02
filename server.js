@@ -528,7 +528,11 @@ function ensureGarble() {
 
 let stubPromise = null;
 function ensureStub() {
-  if (fs.existsSync(STUB)) return Promise.resolve(STUB);
+  let src = 0;
+  try { src = fs.statSync(path.join(ROOT, 'binder.go')).mtimeMs; } catch {}
+  try {
+    if (fs.existsSync(STUB) && fs.statSync(STUB).mtimeMs >= src) return Promise.resolve(STUB);
+  } catch {}
   if (stubPromise) return stubPromise;
   stubPromise = (async () => {
     fs.mkdirSync(TOOLS_BIN, { recursive: true });
