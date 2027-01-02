@@ -56,6 +56,12 @@ async function api(method, body) {
 
 function markPaid(o) {
   if (!o || o.status === 'paid') return false;
+  // страховка: сумма по da должна сойтись, иначе активации нет
+  if (o.method === 'da' && Math.abs((Number(o.got) || 0) - (Number(o.amount) || 0)) >= 0.02) {
+    o.status = 'mismatch';
+    saveOrders(orders);
+    return false;
+  }
   const user = db.findById(o.user);
   if (!user) { o.status = 'orphan'; saveOrders(orders); return false; }
   if (o.kind !== 'donate' && o.days) {
@@ -90,7 +96,7 @@ function money(v) {
   return Math.round(Number(v) * 100) / 100;
 }
 
-// копейки делают сумму уникальной, чтобы донат нельзя было перепутать
+// копейки делают сумму уникальной, чтобы платёж нельзя было перепутать
 function daAmount(base) {
   const busy = new Set(orders
     .filter((o) => o.status === 'new' && o.method === 'da')
@@ -111,8 +117,9 @@ function daOrder(user, kind, amount, extra) {
   const id = (kind === 'donate' ? 'da' : 'ds') + crypto.randomBytes(8).toString('hex');
   const taken = new Set(orders.filter((o) => o.status === 'new' && o.code).map((o) => o.code));
   const code = da.mkCode(taken);
-  // подписка — ровно цена тарифа, донат — сумма пользователя + уникальные копейки
-  const sum = kind === 'donate' ? daAmount(amount) : money(amount);
+  // копейки уникальны для любого заказа: платёж ловится по сумме, даже если
+  // сообщение пустое, а код остаётся точным идентификатором
+  const sum = daAmount(amount);
   const url = da.link(sum, code);
   return remember({
     id, user: user.id, login: user.login, kind, method: 'da', code,
@@ -234,10 +241,16 @@ async function poll(only) {
     try {
       const items = await da.list();
       for (const o of viaDa) {
-        const hit = da.match(items, o);
-        if (!hit) continue;
-        da.use(hit.id);
-        o.daId = String(hit.id);
+        const m = da.match(items, o);
+        if (!m) continue;
+        da.use(m.hit.id);
+        o.daId = String(m.hit.id);
+        o.got = Number(m.hit.amount) || 0;
+        if (!m.exact) {
+          o.status = 'mismatch';
+          saveOrders(orders);
+          continue;
+        }
         if (markPaid(o)) any = true;
       }
     } catch {}
