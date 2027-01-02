@@ -123,11 +123,21 @@ const SESSION = `<script>
 const ABOUT_GIF = '/Q3YHUd9e0CP7qXFh8.gif';
 
 const extra = `
-.pay-code{margin:14px 0 4px}
+.pay-alert{margin:14px 0 2px;border:1px solid #7a3b12;background:#1a0f07;border-radius:8px;padding:11px 10px;animation:pay-flash 1.1s ease 2}
+.pay-alert[hidden]{display:none}
+.pay-alert.bad{border-color:#7a1b1b;background:#1a0a0a;animation:pay-flash-bad .9s ease 2}
+.pay-alert-t{font:600 12.5px/1.5 Rubik,sans-serif;color:#ffb37a;letter-spacing:.01em}
+.pay-alert-t b{color:#fff;font:700 15px ui-monospace,monospace}
+.pay-alert.bad .pay-alert-t{color:#ff8a80}
+.pay-alert.bad .pay-alert-t b{color:#ff8a80}
+@keyframes pay-flash{0%,100%{box-shadow:0 0 0 0 rgba(255,140,60,0)}50%{box-shadow:0 0 0 3px rgba(255,140,60,.28)}}
+@keyframes pay-flash-bad{0%,100%{box-shadow:0 0 0 0 rgba(255,80,80,0)}50%{box-shadow:0 0 0 3px rgba(255,80,80,.3)}}
+.pay-code{margin-top:10px}
 .pay-code[hidden]{display:none}
-.pay-code-t{font:500 9px ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#5f5f5f;margin-bottom:6px}
-.da-code{display:block;width:100%;font:700 20px ui-monospace,monospace;letter-spacing:.16em;color:#fff;background:#141414;border:1px dashed #3a3a3a;padding:11px 8px;cursor:pointer;user-select:all;text-align:center;border-radius:8px;word-break:break-all}
+.pay-code-t{font:500 9px ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#8a6a4a;margin-bottom:6px}
+.da-code{display:block;width:100%;font:700 22px ui-monospace,monospace;letter-spacing:.18em;color:#fff;background:#0d0d0d;border:1px dashed #6b4a2a;padding:12px 8px;cursor:pointer;user-select:all;text-align:center;border-radius:8px;word-break:break-all}
 .da-code:hover{border-color:var(--acc);color:var(--acc)}
+.pay-card.bad{border-color:#5a2020}
 .row:hover{background:#141414}
 .ua form{display:flex;gap:6px;align-items:center;margin:2px 0}
 .ua input{width:130px}
@@ -415,7 +425,7 @@ function shopPage(user, plans, err = '', cap = {}, donated = 0, donatedRub = 0) 
 <div class="out">${p.days} дней доступа · <b>${p.price} ₽</b></div>
 ${picker(scope, cap)}
 <div class="pm-note" data-note="card" hidden>карта и сбп ещё не подключены — оплати <b>криптой</b> или через <a href="${DA_URL}" target="_blank" rel="noopener">donation alerts</a></div>
-<div class="pm-note" data-note="da" hidden>переведи <b>${p.price} ₽</b> на donation alerts — сумма ставится сама, код для поля «сообщение» покажем после нажатия «оплатить». подписка включится в течение минуты. <a href="${DA_URL}" target="_blank" rel="noopener">открыть</a></div>
+<div class="pm-note" data-note="da" hidden>переведи <b>${p.price} ₽</b> + копейки на donation alerts — точную сумму покажем в окне оплаты, она уникальна и сама закроет заказ. код в сообщение по желанию. <a href="${DA_URL}" target="_blank" rel="noopener">открыть</a></div>
 <button class="btn pri wide pay-go" data-plan="${esc(p.key)}" data-scope="${scope}" style="margin-top:10px"${canPay ? '' : ' disabled'}>оплатить</button></div>`;
   };
 
@@ -442,7 +452,7 @@ ${picker('donate', cap)}
 ${err ? `<div class="err" style="margin-bottom:12px">${esc(err)}</div>` : ''}
 <div class="card" style="max-width:420px;margin-bottom:16px">
 <div class="out">статус: <b>${user.premium ? 'активна' : 'нет'}</b>${user.premium ? ` · ${esc(user.plan || '—')} · осталось <b class="left" data-until="${until}">${fmtLeft(until)}</b>` : ''}</div>
-<div class="out" style="margin-top:8px">крипта — счёт в telegram по qr, подписка включается сама. donation alerts — перевод по ссылке, сервер ловит его по коду из сообщения и включает подписку</div>
+<div class="out" style="margin-top:8px">крипта — счёт в telegram по qr, подписка включается сама. donation alerts — перевод по ссылке, сервер ловит его по коду из сообщения и по сумме с копейками</div>
 </div>
 ${body}
 ${don}
@@ -456,9 +466,12 @@ ${don}
 <svg class="pay-ok" id="pay-ok" viewBox="0 0 64 64" hidden><circle cx="32" cy="32" r="26"/><path d="M20 33.5 L28.5 42 L44 24"/></svg>
 <div class="pay-t" id="pay-t">ожидание оплаты</div>
 <div class="pay-s" id="pay-s">создаём счёт…</div>
+<div class="pay-alert" id="pay-alert" hidden>
+<div class="pay-alert-t">переведи ровно <b id="pay-alert-sum">—</b>, копейки важны</div>
 <div class="pay-code" id="pay-code" hidden>
-<div class="pay-code-t">код для поля «сообщение»</div>
+<div class="pay-code-t">код в поле «сообщение» — по желанию</div>
 <button type="button" class="da-code" id="pay-code-v" title="скопировать код">—</button>
+</div>
 </div>
 <div class="pay-qr" id="pay-qr" hidden></div>
 <div class="pay-bar" id="pay-bar"><i></i></div>
@@ -485,6 +498,8 @@ ${don}
   var ok = document.getElementById('pay-ok');
   var t = document.getElementById('pay-t');
   var s = document.getElementById('pay-s');
+  var alertBox = document.getElementById('pay-alert');
+  var alertSum = document.getElementById('pay-alert-sum');
   var codeBox = document.getElementById('pay-code');
   var codeVal = document.getElementById('pay-code-v');
   var qr = document.getElementById('pay-qr');
@@ -614,7 +629,7 @@ ${don}
     if (seen) return;
     watchT = setTimeout(function(){
       if (seen || !cur || cur.status !== 'new') return;
-      if (cur.method === 'da') return say('не открылось? нажми <b>открыть</b> и вставь код в поле сообщения');
+      if (cur.method === 'da') return say('открой donation alerts кнопкой <b>открыть</b> и переведи ровно <b>' + cur.amount + ' ₽</b>');
       say('ссылка не открылась? включи <b>ВПН</b> и начни оплату заново — либо отсканируй qr телефоном');
     }, 7000);
   }
@@ -639,10 +654,14 @@ ${don}
     act.hidden = false;
     act2.hidden = false;
     card.classList.remove('done');
+    card.classList.remove('bad');
     bar.style.width = '100%';
     tm.textContent = '';
     t.textContent = 'ожидание оплаты';
     s.textContent = 'создаём счёт…';
+    alertBox.hidden = true;
+    alertBox.classList.remove('bad');
+    alertSum.textContent = '—';
     codeBox.hidden = true;
     codeVal.textContent = '—';
     btnCopy.textContent = 'копировать ссылку';
@@ -655,6 +674,7 @@ ${don}
     if (cur) cur.status = 'paid';
     ring.hidden = true;
     qr.hidden = true;
+    alertBox.hidden = true;
     codeBox.hidden = true;
     hint.hidden = true;
     act.hidden = true;
@@ -673,6 +693,7 @@ ${don}
     if (cur) cur.status = 'expired';
     ring.hidden = true;
     qr.hidden = true;
+    alertBox.hidden = true;
     codeBox.hidden = true;
     act.hidden = true;
     act2.hidden = true;
@@ -686,12 +707,32 @@ ${don}
     stop();
     ring.hidden = true;
     qr.hidden = true;
+    alertBox.hidden = true;
     codeBox.hidden = true;
     act.hidden = true;
     act2.hidden = true;
     t.textContent = 'не удалось создать счёт';
     s.textContent = msg || 'проверь связь';
     say('включи <b>ВПН</b> и начни оплату заново');
+  }
+
+  function mismatch(got){
+    stop();
+    if (cur) cur.status = 'mismatch';
+    ring.hidden = true;
+    qr.hidden = true;
+    codeBox.hidden = true;
+    act.hidden = true;
+    act2.hidden = true;
+    card.classList.remove('done');
+    card.classList.add('bad');
+    alertBox.hidden = false;
+    alertBox.classList.add('bad');
+    alertSum.textContent = (got || 0) + ' ₽';
+    t.textContent = 'сумма не совпала';
+    s.innerHTML = 'пришло <b>' + (got || 0) + ' ₽</b>, а нужно <b>' +
+      (cur ? cur.amount : '—') + ' ₽</b><br>подписка не включена';
+    say('оплати заново нужную сумму — или напиши в поддержку, включим вручную');
   }
 
   function poll(){
@@ -701,6 +742,7 @@ ${don}
       .then(function(j){
         if (!cur || cur.status !== 'new' || !j) return;
         if (j.status === 'paid') return done();
+        if (j.status === 'mismatch') return mismatch(Number(j.got) || 0);
         if (j.status === 'expired' || j.status === 'orphan') return expired();
         pollT = setTimeout(poll, cur.method === 'da' ? 4000 : 3000);
       })
@@ -713,17 +755,12 @@ ${don}
     var path = don ? '/api/shop/donate' : '/api/shop/buy';
     var body = don ? { amount: opts.amount, method: opts.method } : { plan: opts.plan, method: opts.method };
     reset();
-    var win = null;
-    try { win = window.open('', '_blank'); } catch (e) {}
     fetch(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body)
     }).then(function(r){ return r.json(); }).then(function(j){
-      if (!j || !j.ok) {
-        try { if (win) win.close(); } catch (e) {}
-        return failed(j && j.error);
-      }
+      if (!j || !j.ok) return failed(j && j.error);
       cur = {
         id: j.id, kind: don ? 'donate' : 'sub', method: j.method || opts.method || 'crypto',
         plan: don ? 'donate' : j.plan,
@@ -733,31 +770,29 @@ ${don}
       };
       if (cur.method === 'da') {
         qr.hidden = true;
-        s.innerHTML = 'сумма <b>' + cur.amount + ' ₽</b> уже стоит в ссылке<br>' +
-          (cur.code ? 'в поле «сообщение» на donation alerts вставь код:' : 'переведи сумму и закрой заказ');
+        alertBox.hidden = false;
+        alertSum.textContent = cur.amount + ' ₽';
         codeVal.textContent = cur.code || '—';
         codeBox.hidden = !cur.code;
+        s.innerHTML = 'нажми кнопку ниже, откроется donation alerts<br>' +
+          (cur.code ? 'код скопирован — вставь его в поле сообщения, если хочешь' : 'впиши сумму ровно как указано');
         btnOpen.textContent = 'открыть donation alerts';
         btnCopy.textContent = 'копировать код';
         if (cur.code) copy(cur.code, btnCopy, 'копировать код');
       } else {
-        codeBox.hidden = true;
+        alertBox.hidden = true;
         s.innerHTML = 'счёт на <b>' + cur.amount + ' ' + cur.unit + '</b> готов<br>оплати в telegram — статус обновится сам';
         btnOpen.textContent = 'открыть telegram';
         btnCopy.textContent = 'копировать ссылку';
         drawQr(j.url);
       }
-      try { if (win) win.location.replace(j.url); } catch (e) {}
       tot = Math.max(60000, Number(j.until) || 3600000);
       left = tot;
       tick();
       tickT = setInterval(tick, 1000);
       arm();
       poll();
-    }).catch(function(){
-      try { if (win) win.close(); } catch (e) {}
-      failed('сеть недоступна');
-    });
+    }).catch(function(){ failed('сеть недоступна'); });
   }
 
   document.addEventListener('visibilitychange', function(){
@@ -771,7 +806,16 @@ ${don}
     clearTimeout(watchT);
   });
 
-  btnOpen.onclick = function(){ if (cur) window.open(cur.url, '_blank'); };
+  btnOpen.onclick = function(){
+    if (!cur) return;
+    window.open(cur.url, '_blank');
+    if (cur.method === 'da') {
+      alertBox.classList.remove('bad');
+      alertBox.style.animation = 'none';
+      void alertBox.offsetWidth;
+      alertBox.style.animation = '';
+    }
+  };
   codeVal.onclick = function(){ if (cur && cur.code) copy(cur.code, btnCopy, 'копировать код'); };
   btnCopy.onclick = function(){
     if (!cur) return;
@@ -786,6 +830,7 @@ ${don}
       .then(function(j){
         btnCheck.textContent = 'проверить оплату';
         if (j && j.status === 'paid') return done();
+        if (j && j.status === 'mismatch') return mismatch(Number(j.got) || 0);
         if (j && (j.status === 'expired' || j.status === 'orphan')) return expired();
         s.innerHTML = 'платёж пока не подтверждён, ждём';
       })
