@@ -1192,6 +1192,7 @@ const server = http.createServer(async (req, res) => {
       status: fresh.status,
       kind: fresh.kind || 'sub',
       method: fresh.method || 'crypto',
+      got: Number(fresh.got) || 0,
       premium: !!db.findById(user.id)?.premium,
       until: Math.max(0, (fresh.expires || 0) - Date.now())
     });
