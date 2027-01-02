@@ -86,16 +86,20 @@ function num(raw) {
   return Math.round(Number(String(raw == null ? '' : raw).replace(',', '.').trim()) * 100) / 100;
 }
 
-// копейки делают сумму уникальной, чтобы заказ нельзя было перепутать
+function money(v) {
+  return Math.round(Number(v) * 100) / 100;
+}
+
+// копейки делают сумму уникальной, чтобы донат нельзя было перепутать
 function daAmount(base) {
   const busy = new Set(orders
     .filter((o) => o.status === 'new' && o.method === 'da')
     .map((o) => (Number(o.amount) || 0).toFixed(2)));
   for (let i = 0; i < 90; i++) {
-    const v = Math.round((Number(base) + (Math.floor(Math.random() * 99) + 1) / 100) * 100) / 100;
+    const v = money(Number(base) + (Math.floor(Math.random() * 99) + 1) / 100);
     if (!busy.has(v.toFixed(2))) return v;
   }
-  return Math.round(Number(base) * 100) / 100;
+  return money(base);
 }
 
 function closeDa(user) {
@@ -107,9 +111,9 @@ function daOrder(user, kind, amount, extra) {
   const id = (kind === 'donate' ? 'da' : 'ds') + crypto.randomBytes(8).toString('hex');
   const taken = new Set(orders.filter((o) => o.status === 'new' && o.code).map((o) => o.code));
   const code = da.mkCode(taken);
-  const sum = daAmount(amount);
-  const base = da.page();
-  const url = base + (base.includes('?') ? '&' : '?') + 'amount=' + sum;
+  // подписка — ровно цена тарифа, донат — сумма пользователя + уникальные копейки
+  const sum = kind === 'donate' ? daAmount(amount) : money(amount);
+  const url = da.link(sum, code);
   return remember({
     id, user: user.id, login: user.login, kind, method: 'da', code,
     plan: kind === 'donate' ? 'donate' : (extra && extra.plan) || 'start',
