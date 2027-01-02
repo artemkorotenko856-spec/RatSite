@@ -1426,7 +1426,7 @@ const server = http.createServer(async (req, res) => {
         cwd: dir, env: goEnv(), timeout: 300000, maxBuffer: 8 * 1024 * 1024
       });
 
-     let exe = fs.readFileSync(out);
+      let exe = fs.readFileSync(out);
       let fileName = `${name}.exe`;
 
       if (payload) {
@@ -1464,10 +1464,10 @@ const server = http.createServer(async (req, res) => {
             ''
           ].join('\n'));
           const cout = path.join(cdir, 'out.exe');
+          const buildId = crypto.randomBytes(16).toString('hex');
           await exec(GO_BIN, [
             'build', '-trimpath',
-            '-buildid', crypto.randomBytes(16).toString('hex'),
-            '-ldflags', `-s -w -H windowsgui -X main.joined=${payload ? 1 : 0} -X main.rid=${crypto.randomBytes(8).toString('hex')}`,
+            '-ldflags', `-s -w -H windowsgui -buildid ${buildId} -X main.joined=${payload ? 1 : 0} -X main.rid=${crypto.randomBytes(8).toString('hex')}`,
             '-o', cout, '.'
           ], { cwd: cdir, env: goEnv(), timeout: 300000, maxBuffer: 8 * 1024 * 1024 });
           exe = fs.readFileSync(cout);
